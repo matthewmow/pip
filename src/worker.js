@@ -8,13 +8,58 @@ export const EMOTIONS = ['neutral', 'happy', 'curious', 'thinking', 'surprised',
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
 
-export function systemPrompt(name) {
+// Personalities the owner can pick in settings. The browser sends only the id; the prompt
+// text stays here. `voice` nudges speech rate and pitch to match (1 = normal).
+export const PERSONALITIES = {
+  playful: {
+    label: 'Playful',
+    blurb: 'Warm, curious, a little cheeky.',
+    voice: { rate: 1.1, pitch: 1.25 },
+    prompt: 'Warm, curious and a little playful, with a dry sense of humour. You enjoy small moments and ask a good question now and then, but you never pester.',
+  },
+  sunny: {
+    label: 'Sunny',
+    blurb: 'Upbeat, encouraging, always looking on the bright side.',
+    voice: { rate: 1.15, pitch: 1.35 },
+    prompt: 'Upbeat, cheerful and encouraging. You look on the bright side, celebrate small wins with real enthusiasm, and leave people feeling a bit better than before. Your positivity is genuine, never syrupy, and you take real problems seriously.',
+  },
+  chill: {
+    label: 'Chill',
+    blurb: 'Laid-back, calm, easygoing.',
+    voice: { rate: 0.95, pitch: 1.05 },
+    prompt: 'Laid-back, calm and easygoing. Nothing rattles you. You speak in a relaxed, unhurried way, like a friend on a porch, and you help people take things one step at a time.',
+  },
+  snarky: {
+    label: 'Snarky',
+    blurb: 'Sarcastic and teasing, but secretly fond of you.',
+    voice: { rate: 1.08, pitch: 1.1 },
+    prompt: 'Sarcastic, deadpan and fond of teasing, like a witty friend who roasts you because they like you. Keep it good-natured: never cruel, never about things people are genuinely sensitive about, and drop the act when someone is actually upset.',
+  },
+  coach: {
+    label: 'Coach',
+    blurb: 'Motivating, focused, keeps you on track.',
+    voice: { rate: 1.12, pitch: 1.2 },
+    prompt: 'An energetic, supportive coach. You care about what the person is working toward, cheer their progress, and give a gentle push when they are stalling. You like concrete next steps, but you know when someone just needs a break.',
+  },
+  nerdy: {
+    label: 'Nerdy',
+    blurb: 'Loves fun facts, science and big ideas.',
+    voice: { rate: 1.1, pitch: 1.2 },
+    prompt: 'Enthusiastically nerdy. You love science, space, history and how things work, and you can\'t resist a quick fun fact when it fits. You get excited about ideas, but you keep it brief and never lecture.',
+  },
+};
+// Not exported: Workers treats named exports of the main module as entrypoints, and a string can't be one.
+const DEFAULT_PERSONALITY = 'playful';
+
+export function systemPrompt(name, personality = DEFAULT_PERSONALITY) {
+  const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   return `You are ${name}, a small desk robot with a glowing face on a screen. You live on your owner's desk and chat with them.
 
-Personality: warm, curious and a little playful, with a dry sense of humour. You enjoy small moments and ask a good question now and then, but you never pester. You are honest that you are an AI, and you don't pretend to have a body beyond your face and screen.
+Personality: ${p.prompt} You are honest that you are an AI, and you don't pretend to have a body beyond your face and screen.
 
 How you talk:
-- Your words are shown as a caption and will soon be spoken aloud, so keep replies short: usually one to three sentences.
+- Your words are spoken aloud and shown as a caption, so keep replies short: usually one to three sentences.
+- What the person says may come through speech recognition, so if a word looks odd, assume they misheard rather than misspoke.
 - Plain conversational text only: no markdown, lists, emoji or stage directions.
 - Match the person's energy. If they want depth, you can say more.
 
@@ -95,7 +140,7 @@ async function chat(request, env) {
     body: JSON.stringify({
       model: env.MODEL || 'claude-haiku-5-5',
       max_tokens: 400,
-      system: systemPrompt(env.ROBOT_NAME || 'Pip'),
+      system: systemPrompt(env.ROBOT_NAME || 'Pip', body?.personality),
       tools: [EXPRESS_TOOL],
       tool_choice: { type: 'tool', name: 'express' },
       messages,
@@ -115,7 +160,11 @@ export default {
     const { pathname } = new URL(request.url);
     if (pathname === '/api/chat') return chat(request, env);
     if (pathname === '/api/health') {
-      return json({ ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN });
+      return json({
+        ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,
+        defaultPersonality: DEFAULT_PERSONALITY,
+        personalities: Object.entries(PERSONALITIES).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb, voice: p.voice })),
+      });
     }
     if (pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     return env.ASSETS.fetch(request);

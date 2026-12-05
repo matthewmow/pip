@@ -33,6 +33,11 @@
   </div>
 
   <form id="chat" autocomplete="off">
+    <button id="micBtn" type="button" aria-label="Hold to talk" title="Hold to talk (or hold the face)">
+      <svg viewBox="0 0 24 24" width="22" height="22" aria-hidden="true" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round">
+        <rect x="9" y="3" width="6" height="11" rx="3"/><path d="M5 11a7 7 0 0 0 14 0"/><path d="M12 18v3"/>
+      </svg>
+    </button>
     <input id="msg" type="text" placeholder="Say something…" enterkeyhint="send" aria-label="Message">
     <button id="sendBtn" type="submit">Send</button>
   </form>
@@ -44,6 +49,23 @@
     <label for="token">Access token</label>
     <input id="token" type="password" placeholder="The ACCESS_TOKEN you set on the Worker">
     <p class="note">Saved only in this browser. Leave blank if the Worker has no token set.</p>
+    <fieldset class="fields">
+      <legend>Eye color</legend>
+      <div id="colors" class="swatches" role="radiogroup" aria-label="Eye color"></div>
+    </fieldset>
+    <div id="personaFields" class="fields" hidden>
+      <label for="personaSel">Personality</label>
+      <select id="personaSel"></select>
+      <p id="personaBlurb" class="note"></p>
+    </div>
+    <div id="voiceFields" class="fields">
+      <label class="check"><input id="speakReplies" type="checkbox"> Speak replies out loud</label>
+      <label for="voiceSel">Voice</label>
+      <div class="voice-row">
+        <select id="voiceSel"></select>
+        <button type="button" id="testVoice">Test</button>
+      </div>
+    </div>
     <div class="actions">
       <button type="button" id="clearChat">Clear conversation</button>
       <button type="submit" class="primary">Save</button>

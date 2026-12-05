@@ -59,6 +59,34 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .card label { font-size: 14px; color: var(--dim); }
 .card input { border-radius: 12px; }
 .note { margin: 0; font-size: 13px; color: var(--dim); }
+.fields { display: grid; gap: 10px; margin-top: 6px; }
+.fields[hidden] { display: none; }
+.card label.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; }
+.check input { width: 20px; height: 20px; accent-color: var(--glow); }
+.voice-row { display: flex; gap: 8px; }
+.card select {
+  flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 15px; color: var(--ink);
+  background: #0f1a1e; border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; padding: 8px 12px;
+}
+
+fieldset.fields { border: 0; padding: 0; margin: 6px 0 0; min-width: 0; }
+legend { padding: 0; margin-bottom: 10px; font-size: 14px; color: var(--dim); }
+.swatches { display: flex; gap: 12px; flex-wrap: wrap; }
+.swatch {
+  width: 44px; height: 44px; min-height: 44px; padding: 0; border-radius: 50%;
+  background: var(--c); border: 3px solid transparent; box-shadow: 0 0 14px var(--c);
+}
+.swatch[aria-checked="true"] { border-color: #fff; }
+
+/* push-to-talk */
+#micBtn { display: grid; place-items: center; width: 44px; padding: 0; touch-action: none; -webkit-touch-callout: none; }
+#micBtn[hidden] { display: none; }
+#micBtn.on { animation: mic-pulse 1.2s ease-in-out infinite; }
+@keyframes mic-pulse {
+  0%, 100% { box-shadow: 0 0 0 0 rgba(94, 242, 255, .5); }
+  50% { box-shadow: 0 0 0 8px rgba(94, 242, 255, 0); }
+}
+canvas { -webkit-touch-callout: none; }
 .actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
 
-@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; } }
+@media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }

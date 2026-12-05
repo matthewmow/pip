@@ -21,9 +21,10 @@ Goal: a charming desk companion with a glowing face, voice and memory, powered b
 Done when: I can type to it on my phone and the replies and faces feel like one character.
 
 ### M3 — Voice
-- [ ] Choose speech-to-text: browser Web Speech (free, spotty on iOS) vs Whisper / Deepgram via the Worker
-- [ ] Choose text-to-speech voice (browser voices vs a hosted voice); pick one that fits the face
-- [ ] Push-to-talk first (tap and hold the face), `listening` face while the mic is open
+- [x] First pass with browser speech (`public/voice.js`): Web Speech recognition in, `speechSynthesis` out, voice picker in settings
+- [ ] Decide whether browser speech is good enough or move to Whisper / Deepgram (in) and a hosted voice (out) via the Worker
+- [x] Push-to-talk (hold the mic button or hold the face), `listening` face while the mic is open
+- [ ] Test voice on the real device (iOS Safari is the shakiest for recognition)
 - [ ] Stream Claude's reply and start speaking at the first sentence to cut lag
 - [ ] Real mouth sync: drive `face.speak()` from audio playback, replacing the timer
 - [ ] Later: wake word or "always listening" mode

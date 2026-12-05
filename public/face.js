@@ -21,7 +21,7 @@ const EXPR = {
   thinking: { lidL: .28, lidR: .28, lidTilt: -.08, w: 140, gaze: [.6, -.65], mark: 'dots' },
   listening: { w: 160, h: 186, r: 54, tilt: .07, pulse: 1 },
   surprised: { w: 168, h: 205, r: 80, scaleL: 1.06, scaleR: 1.06 },
-  sleepy: { lidL: .62, lidR: .62, gaze: [0, .25], mark: 'z', col: [70, 170, 185], slow: 1 },
+  sleepy: { lidL: .62, lidR: .62, gaze: [0, .25], mark: 'z', dim: .7, slow: 1 },
   sad: { lidL: .32, lidR: .32, lidTilt: -.45, gaze: [0, .45], yOff: 18, col: [110, 160, 255] },
   grumpy: { lidL: .38, lidR: .38, lidTilt: .45, h: 160, col: [255, 130, 70] },
   love: { heart: 1, bob: .6, col: [255, 95, 160] },
@@ -30,10 +30,19 @@ const EXPR = {
 export const EMOTIONS = Object.keys(EXPR);
 const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse'];
 
-function targetFor(name) {
+// Eye colours the owner can choose. Moods with their own colour (sad, grumpy, love) keep it.
+export const COLORS = {
+  cyan: [94, 242, 255],
+  blue: [70, 140, 255],
+  green: [90, 255, 140],
+  purple: [190, 115, 255],
+  yellow: [255, 222, 80],
+};
+
+function targetFor(name, eye) {
   const e = EXPR[name] || {}, t = {};
   for (const k of NUM) t[k] = e[k] ?? DEF[k];
-  t.col = e.col || DEF.col;
+  t.col = e.col || (e.dim ? eye.map(v => v * e.dim) : eye);
   return t;
 }
 
@@ -51,10 +60,16 @@ export function createFace(canvas, opts = {}) {
   addEventListener('resize', resize); resize();
 
   // expression state
-  let base = 'neutral', shown = 'neutral', tgt = targetFor('neutral');
-  const cur = Object.assign(targetFor('neutral'), { col: [...DEF.col] });
+  let eye = COLORS[opts.color] || DEF.col;
+  let base = 'neutral', shown = 'neutral', tgt = targetFor('neutral', eye);
+  const cur = Object.assign(targetFor('neutral', eye), { col: [...eye] });
   let seq = [], seqEnd = 0;
-  const setShown = n => { shown = n; tgt = targetFor(n); };
+  const setShown = n => { shown = n; tgt = targetFor(n, eye); };
+  function setColor(name) {
+    if (!COLORS[name]) return false;
+    eye = COLORS[name]; tgt = targetFor(shown, eye); // fades over like any expression change
+    return true;
+  }
   const play = list => { seq = list.slice(); seqEnd = 1; };
   function updateSeq(now) {
     if (seq.length && now >= seqEnd) { const s = seq.shift(); setShown(s.name); seqEnd = now + s.dur * 1000; }
@@ -138,17 +153,19 @@ export function createFace(canvas, opts = {}) {
     const b = blinkAmt(now, slow), sp = 170 - Math.abs(gx) * 10;
     drawEye(-sp, cur.scaleL * (1 + gx * .07), cur.lidL, cur.lidTilt, b, col, now);
     drawEye(sp, cur.scaleR * (1 - gx * .07), cur.lidR, -cur.lidTilt, b, col, now);
-    const by = cur.h * .5 + 22;
-    ctx.save(); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 18;
+    // Mouth sits below the eyes and is sized against them: about 80% of an eye's width
+    // when closed, opening to about a third of an eye's height.
+    const by = cur.h * .5 + 22, my0 = by + 46;
+    ctx.save(); ctx.fillStyle = col; ctx.shadowColor = col; ctx.shadowBlur = 24;
     if (mouthVis > .02) {
       ctx.globalAlpha = mouthVis;
-      const mh = 7 + mouth * 30, mw = 54 - mouth * 10;
-      rr(-mw / 2, by + 40 - mh / 2, mw, mh, Math.min(mh, mw) / 2); ctx.fill();
+      const mh = 14 + mouth * 50, mw = 120 - mouth * 22;
+      rr(-mw / 2, my0 - mh / 2, mw, mh, Math.min(mh, mw) / 2); ctx.fill();
     }
-    if (cur.pulse > .02 && mouthVis < .5) {
+    if (cur.pulse > .02 && mouthVis < .5) { // listening: three bouncing bars where the mouth goes
       for (let i = 0; i < 3; i++) {
-        const hgt = 6 + cur.pulse * (10 + 10 * Math.max(0, Math.sin(t * 6 - i * .9)));
-        ctx.globalAlpha = cur.pulse * (1 - mouthVis); rr(-30 + i * 24, by + 40 - hgt / 2, 12, hgt, 6); ctx.fill();
+        const hgt = 12 + cur.pulse * (18 + 18 * Math.max(0, Math.sin(t * 6 - i * .9)));
+        ctx.globalAlpha = cur.pulse * (1 - mouthVis); rr(-50 + i * 38, my0 - hgt / 2, 24, hgt, 12); ctx.fill();
       }
     }
     if (markA > .02 && markName) {
@@ -223,5 +240,7 @@ export function createFace(canvas, opts = {}) {
     blink: () => { nextBlink = 0; },
     look: (x, y, ms = 2000) => { pX = x; pY = y; lastPtr = performance.now() - 2500 + ms; },
     setFollow: on => { follow = !!on; },
+    setColor,           // setColor('purple'); names in COLORS
+    get color() { return Object.keys(COLORS).find(k => COLORS[k] === eye) || 'cyan'; },
   };
 }

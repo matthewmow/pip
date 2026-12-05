@@ -1,7 +1,9 @@
 // Run with: npm test   (no network: the Claude API is mocked)
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import worker, { cleanMessages, parseReply, EMOTIONS } from '../src/worker.js';
+import worker, { cleanMessages, parseReply, EMOTIONS, PERSONALITIES } from '../src/worker.js';
+
+const DEFAULT_PERSONALITY = 'playful';
 
 const env = (extra = {}) => ({
   ANTHROPIC_API_KEY: 'test-key',
@@ -79,6 +81,28 @@ test('cleanMessages trims, merges and starts with the user', () => {
 test('non-API paths are served from static assets', async () => {
   const res = await worker.fetch(new Request('http://local/'), env());
   assert.equal(await res.text(), '<html>face</html>');
+});
+
+test('chosen personality shapes the system prompt; unknown ones fall back', async () => {
+  const calls = mockClaude([{ type: 'tool_use', name: 'express', input: { say: 'Hi', emotion: 'happy' } }]);
+  await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }], personality: 'snarky' }), env());
+  await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }], personality: '<script>' }), env());
+  await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env());
+  assert.ok(calls[0].body.system.includes(PERSONALITIES.snarky.prompt));
+  assert.ok(calls[1].body.system.includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
+  assert.ok(calls[2].body.system.includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
+});
+
+test('health lists personalities without their prompt text', async () => {
+  const data = await (await worker.fetch(new Request('http://local/api/health'), env())).json();
+  assert.deepEqual(data.personalities.map(p => p.id), Object.keys(PERSONALITIES));
+  assert.equal(data.defaultPersonality, DEFAULT_PERSONALITY);
+  assert.ok(data.personalities.every(p => p.label && p.blurb && p.voice && !('prompt' in p)));
+});
+
+test('worker exports only functions and objects (workerd rejects anything else)', async () => {
+  const mod = await import('../src/worker.js');
+  for (const [k, v] of Object.entries(mod)) assert.ok(typeof v === 'function' || (v && typeof v === 'object'), `export ${k}`);
 });
 
 test('emotion lists match between worker and face', async () => {

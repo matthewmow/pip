@@ -20,4 +20,4 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - `npm run tail` — live Worker logs
 
 ## Next up
-M3 voice (see PLAN.md). Start with push-to-talk and browser speech so the loop works end to end, then swap in better providers behind the Worker.
+M3 voice (see PLAN.md). Browser push-to-talk and speech output are in `public/voice.js`; next is testing on the real device, then streaming replies and swapping in better providers behind the Worker if browser speech falls short. Keep `voice.js`'s `listen` / `say` / `stopSpeaking` API stable so providers can change underneath it.

@@ -36,7 +36,8 @@ On a phone, use "Add to Home Screen" so it opens full screen without browser bar
 |---|---|---|
 | `MODEL` | `vars` in `wrangler.jsonc` | `claude-haiku-5-5` (fast, cheap). Try `claude-sonnet-5-5` for a smarter brain. |
 | `ROBOT_NAME` | `vars` in `wrangler.jsonc` | `Pip` |
-| Personality | `systemPrompt()` in `src/worker.js` | Warm, curious, playful, short replies |
+| Personality | Picked in ⚙ settings; defined in `PERSONALITIES` in `src/worker.js` (prompt text plus voice rate/pitch) | Playful |
+| Eye color | Picked in ⚙ settings; colors in `COLORS` in `public/face.js` | Cyan |
 | `ANTHROPIC_API_KEY` | Worker secret | required |
 | `ACCESS_TOKEN` | Worker secret | optional, strongly recommended once deployed |
 
@@ -60,7 +61,8 @@ Claude must answer through a tool called `express`, so every reply comes back as
 public/
   index.html   page shell: canvas, caption, chat box, test controls, settings
   face.js      the face engine (no dependencies); createFace() returns the API below
-  app.js       chat wiring, settings, test controls, keyboard shortcuts
+  app.js       chat wiring, push-to-talk, settings, test controls, keyboard shortcuts
+  voice.js     browser speech: listen() for speech-to-text, say() for text-to-speech
   styles.css
 src/worker.js  static files + /api/chat + /api/health
 test/          Worker tests (node:test)
@@ -76,6 +78,7 @@ face.speak(true)             // mouth moves until speak(false)
 face.look(0.6, -0.3, 2000)   // glance (x, y in -1..1) for 2 s
 face.play([{ name: 'surprised', dur: 0.4 }, { name: 'happy', dur: 1 }])  // then back to current
 face.poke(); face.blink(); face.setFollow(false)
+face.setColor('purple')      // cyan blue green purple yellow
 ```
 
 Test controls: tap ☰. On a keyboard, 1–0 switch moods and space toggles speaking (not while typing).

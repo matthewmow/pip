@@ -1,20 +1,37 @@
 // app.js — wires the face to the chat box and the Worker's /api/chat.
-import { createFace, EMOTIONS } from './face.js';
+import { createFace, EMOTIONS, COLORS } from './face.js';
+import * as voice from './voice.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
-
-const face = createFace($('face'), {
-  bottomInset: () => bottom.offsetHeight * 0.9,
-  onChange: name => paintChips(name),
-});
-window.face = face; // handy for poking at it from the browser console
 
 // ---------- local settings (one browser only) ----------
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
+
+const face = createFace($('face'), {
+  bottomInset: () => bottom.offsetHeight * 0.9,
+  onChange: name => paintChips(name),
+  color: store.get('rf_color'),
+});
+window.face = face; // handy for poking at it from the browser console
+
+// The page accents (buttons, focus rings) follow the eye colour.
+function applyColor(name) {
+  if (!face.setColor(name)) return;
+  document.documentElement.style.setProperty('--glow', `rgb(${COLORS[name].join(',')})`);
+}
+applyColor(face.color);
+
+// Personalities come from the Worker so the prompts live in one place.
+let personas = [], defaultPersona = 'playful';
+const persona = () => personas.find(p => p.id === store.get('rf_persona')) || personas.find(p => p.id === defaultPersona);
+fetch('/api/health').then(r => r.json()).then(d => {
+  personas = Array.isArray(d.personalities) ? d.personalities : [];
+  defaultPersona = d.defaultPersonality || defaultPersona;
+}).catch(() => { /* settings just won't offer personalities */ });
 
 // ---------- conversation ----------
 const MAX_TURNS = 20;           // messages kept and sent as context
@@ -29,12 +46,32 @@ function showCaption(text, isErr = false) {
   captionTimer = setTimeout(() => caption.classList.remove('show'), Math.max(5000, text.length * 90));
 }
 
-// Until real text-to-speech exists, "talk" for roughly as long as the line would take to say.
+// Without a voice, "talk" for roughly as long as the line would take to say.
 function fakeSpeak(text) {
   clearTimeout(speakTimer);
   const words = text.trim().split(/\s+/).length;
   face.speak(true);
   speakTimer = setTimeout(() => face.speak(false), Math.min(12000, Math.max(1000, words * 300)));
+}
+
+const voiceOn = () => voice.canSpeak && store.get('rf_speak') !== 'off';
+
+// Say a line out loud with the mouth moving for as long as the audio plays.
+function speakReply(text) {
+  clearTimeout(speakTimer);
+  if (!voiceOn()) return fakeSpeak(text);
+  voice.say(text, {
+    voice: store.get('rf_voice'),
+    ...persona()?.voice, // rate and pitch to suit the personality
+    onStart: () => face.speak(true),
+    onEnd: () => { face.speak(false); settleLater(); },
+  });
+}
+
+function hush() {
+  clearTimeout(speakTimer);
+  voice.stopSpeaking();
+  face.speak(false);
 }
 
 function settleLater() {
@@ -54,7 +91,7 @@ async function send(text) {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: { 'content-type': 'application/json', 'x-access-token': store.get('rf_token') },
-      body: JSON.stringify({ messages: history }),
+      body: JSON.stringify({ messages: history, personality: persona()?.id }),
     });
     const data = await res.json().catch(() => ({}));
     if (res.status === 401) {
@@ -69,7 +106,7 @@ async function send(text) {
     face.set(EMOTIONS.includes(data.emotion) ? data.emotion : 'neutral');
     if (data.look) face.look(data.look.x, data.look.y, 1500);
     showCaption(data.say);
-    fakeSpeak(data.say);
+    speakReply(data.say);
   } catch (err) {
     console.error('chat failed:', err);
     history.pop();
@@ -85,20 +122,157 @@ $('chat').addEventListener('submit', ev => {
   ev.preventDefault();
   const input = $('msg'), text = input.value;
   input.value = '';
+  voice.unlock(); // this tap is the user gesture that lets the reply be spoken
+  hush();
   send(text);
 });
 
+// ---------- push-to-talk ----------
+// Hold the mic button (or hold the face) to talk; release to send.
+let mic = null; // active listen session
+
+function startListening() {
+  if (mic || busy || !voice.canListen) return;
+  voice.unlock();
+  hush();
+  clearTimeout(idleTimer);
+  face.set('listening');
+  micBtn.classList.add('on');
+  showCaption('Listening…');
+  let heard = false;
+  mic = voice.listen({
+    onInterim: text => { if (text) showCaption(text); },
+    onFinal: text => { heard = true; send(text); },
+    onError: code => {
+      const msg = {
+        'not-allowed': 'I need permission to use the microphone.',
+        'service-not-allowed': 'Speech recognition is turned off in this browser.',
+        'audio-capture': "I can't find a microphone.",
+        network: "I can't reach the speech service right now.",
+        unsupported: "This browser can't do speech recognition. Try Chrome, Edge or Safari.",
+      }[code] || `Mic trouble (${code}).`;
+      heard = true; // the error is the message; skip "didn't catch that"
+      face.set('sad');
+      showCaption(msg, true);
+      settleLater();
+    },
+    onEnd: () => {
+      mic = null;
+      micBtn.classList.remove('on');
+      if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
+    },
+  });
+}
+
+function stopListening() { mic?.stop(); }
+
+const micBtn = $('micBtn');
+if (!voice.canListen) micBtn.hidden = true;
+micBtn.addEventListener('pointerdown', ev => {
+  ev.preventDefault();
+  micBtn.setPointerCapture(ev.pointerId); // keep the release even if the finger slides off
+  startListening();
+});
+micBtn.addEventListener('pointerup', stopListening);
+micBtn.addEventListener('pointercancel', stopListening);
+micBtn.addEventListener('contextmenu', ev => ev.preventDefault()); // long-press menu on mobile
+micBtn.addEventListener('keydown', ev => {
+  if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) { ev.preventDefault(); startListening(); }
+});
+micBtn.addEventListener('keyup', ev => { if (ev.key === ' ' || ev.key === 'Enter') { ev.preventDefault(); stopListening(); } });
+
+// Holding the face also talks. A quick tap is still a poke (face.js handles that).
+const HOLD_MS = 350;
+let holdTimer = null;
+const canvas = $('face');
+canvas.addEventListener('pointerdown', ev => {
+  if (!voice.canListen) return;
+  canvas.setPointerCapture(ev.pointerId);
+  clearTimeout(holdTimer);
+  holdTimer = setTimeout(startListening, HOLD_MS);
+});
+for (const type of ['pointerup', 'pointercancel']) {
+  canvas.addEventListener(type, () => { clearTimeout(holdTimer); stopListening(); });
+}
+canvas.addEventListener('contextmenu', ev => ev.preventDefault());
+
 // ---------- settings sheet ----------
 const sheet = $('settings');
-$('settingsBtn').onclick = () => { $('token').value = store.get('rf_token'); sheet.classList.remove('hidden'); $('token').focus(); };
-sheet.addEventListener('click', ev => { if (ev.target === sheet) sheet.classList.add('hidden'); });
+const voiceSel = $('voiceSel'), speakReplies = $('speakReplies');
+
+function fillVoices() {
+  const list = voice.listVoices();
+  const saved = store.get('rf_voice');
+  voiceSel.innerHTML = '<option value="">Automatic</option>' + list.map(v => {
+    const label = `${v.name} (${v.lang})${v.local ? '' : ' · online'}`;
+    return `<option value="${v.name.replace(/"/g, '&quot;')}">${label.replace(/</g, '&lt;')}</option>`;
+  }).join('');
+  voiceSel.value = list.some(v => v.name === saved) ? saved : '';
+}
+
+if (!voice.canSpeak) $('voiceFields').hidden = true;
+else speechSynthesis.addEventListener?.('voiceschanged', () => { if (!sheet.classList.contains('hidden')) fillVoices(); });
+
+// Eye colour swatches preview live; closing without saving puts the old colour back.
+const colorsEl = $('colors'), personaSel = $('personaSel');
+let pickedColor = face.color;
+const colorLabel = n => n[0].toUpperCase() + n.slice(1);
+function paintSwatches() {
+  for (const b of colorsEl.children) b.setAttribute('aria-checked', String(b.dataset.c === pickedColor));
+}
+colorsEl.innerHTML = Object.entries(COLORS).map(([n, c]) =>
+  `<button type="button" class="swatch" role="radio" data-c="${n}" style="--c: rgb(${c.join(',')})" aria-label="${colorLabel(n)}" title="${colorLabel(n)}"></button>`).join('');
+colorsEl.addEventListener('click', ev => {
+  const b = ev.target.closest('.swatch'); if (!b) return;
+  pickedColor = b.dataset.c; applyColor(pickedColor); paintSwatches();
+});
+
+function fillPersonas() {
+  $('personaFields').hidden = !personas.length;
+  personaSel.innerHTML = personas.map(p => `<option value="${p.id}">${p.label}</option>`).join('');
+  personaSel.value = persona()?.id || '';
+  showBlurb();
+}
+function showBlurb() { $('personaBlurb').textContent = personas.find(p => p.id === personaSel.value)?.blurb || ''; }
+personaSel.addEventListener('change', showBlurb);
+
+function closeSettings() {
+  applyColor(store.get('rf_color') || 'cyan'); // undo an unsaved preview
+  sheet.classList.add('hidden');
+}
+
+$('settingsBtn').onclick = () => {
+  $('token').value = store.get('rf_token');
+  speakReplies.checked = store.get('rf_speak') !== 'off';
+  pickedColor = face.color; paintSwatches();
+  fillPersonas();
+  fillVoices();
+  sheet.classList.remove('hidden');
+  $('token').focus();
+};
+sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSettings(); });
+addEventListener('keydown', ev => { if (ev.key === 'Escape' && !sheet.classList.contains('hidden')) closeSettings(); });
 $('settingsForm').addEventListener('submit', ev => {
   ev.preventDefault();
   store.set('rf_token', $('token').value.trim());
+  store.set('rf_speak', speakReplies.checked ? '' : 'off');
+  store.set('rf_voice', voiceSel.value);
+  store.set('rf_color', pickedColor === 'cyan' ? '' : pickedColor);
+  const changedPersona = personaSel.value && personaSel.value !== persona()?.id;
+  if (personaSel.value) store.set('rf_persona', personaSel.value === defaultPersona ? '' : personaSel.value);
   sheet.classList.add('hidden');
-  showCaption('Saved.');
+  showCaption(changedPersona ? `Saved. Personality: ${persona().label}.` : 'Saved.');
 });
-$('clearChat').onclick = () => { history = []; sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
+$('testVoice').onclick = () => {
+  voice.unlock();
+  voice.say('Hi there! This is how I sound.', {
+    voice: voiceSel.value,
+    ...personas.find(p => p.id === personaSel.value)?.voice,
+    onStart: () => face.speak(true),
+    onEnd: () => face.speak(false),
+  });
+};
+$('clearChat').onclick = () => { history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
 
 // ---------- test controls tray ----------
 $('trayBtn').onclick = () => tray.classList.toggle('hidden');
@@ -135,7 +309,7 @@ fsBtn.onclick = async () => {
 
 // Keyboard shortcuts, but never while typing.
 addEventListener('keydown', ev => {
-  if (ev.target.closest('input, textarea')) return;
+  if (ev.target.closest('input, textarea, select, #micBtn')) return;
   if (ev.key === ' ') { ev.preventDefault(); speakBtn.click(); return; }
   const i = ev.key === '0' ? 9 : parseInt(ev.key, 10) - 1;
   if (i >= 0 && i < EMOTIONS.length) { stopAuto(); face.set(EMOTIONS[i]); }
