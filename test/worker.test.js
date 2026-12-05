@@ -1,0 +1,90 @@
+// Run with: npm test   (no network: the Claude API is mocked)
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import worker, { cleanMessages, parseReply, EMOTIONS } from '../src/worker.js';
+
+const env = (extra = {}) => ({
+  ANTHROPIC_API_KEY: 'test-key',
+  MODEL: 'test-model',
+  ASSETS: { fetch: async () => new Response('<html>face</html>', { headers: { 'content-type': 'text/html' } }) },
+  ...extra,
+});
+
+const post = (body, headers = {}) => new Request('http://local/api/chat', {
+  method: 'POST', headers: { 'content-type': 'application/json', ...headers }, body: JSON.stringify(body),
+});
+
+function mockClaude(content, status = 200) {
+  const calls = [];
+  globalThis.fetch = async (url, init) => {
+    calls.push({ url, body: JSON.parse(init.body), headers: init.headers });
+    return new Response(JSON.stringify(status === 200 ? { content } : { error: 'nope' }), { status });
+  };
+  return calls;
+}
+
+test('chat returns say + emotion from the express tool', async () => {
+  const calls = mockClaude([{ type: 'tool_use', name: 'express', input: { say: 'Hello there!', emotion: 'happy', look: { x: 3, y: -0.5 } } }]);
+  const res = await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env());
+  assert.equal(res.status, 200);
+  assert.deepEqual(await res.json(), { say: 'Hello there!', emotion: 'happy', look: { x: 1, y: -0.5 } });
+  assert.equal(calls.length, 1);
+  assert.equal(calls[0].url, 'https://api.anthropic.com/v1/messages');
+  assert.equal(calls[0].headers['x-api-key'], 'test-key');
+  assert.equal(calls[0].body.model, 'test-model');
+  assert.deepEqual(calls[0].body.tool_choice, { type: 'tool', name: 'express' });
+});
+
+test('unknown emotion falls back to neutral', () => {
+  assert.equal(parseReply({ content: [{ type: 'tool_use', name: 'express', input: { say: 'x', emotion: 'ecstatic' } }] }).emotion, 'neutral');
+});
+
+test('falls back to text blocks if no tool call', () => {
+  assert.deepEqual(parseReply({ content: [{ type: 'text', text: 'Hi.' }] }), { say: 'Hi.', emotion: 'neutral' });
+});
+
+test('access token is enforced when set', async () => {
+  mockClaude([]);
+  const res = await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env({ ACCESS_TOKEN: 'secret' }));
+  assert.equal(res.status, 401);
+  const ok = await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }, { 'x-access-token': 'secret' }),
+    env({ ACCESS_TOKEN: 'secret' }));
+  assert.equal(ok.status, 200);
+});
+
+test('Claude errors become a 502 without leaking details', async () => {
+  mockClaude(null, 529);
+  const res = await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env());
+  assert.equal(res.status, 502);
+  assert.match((await res.json()).error, /529/);
+});
+
+test('missing key and bad input are reported', async () => {
+  assert.equal((await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env({ ANTHROPIC_API_KEY: '' }))).status, 500);
+  assert.equal((await worker.fetch(post({ messages: [] }), env())).status, 400);
+  assert.equal((await worker.fetch(new Request('http://local/api/chat'), env())).status, 405);
+});
+
+test('cleanMessages trims, merges and starts with the user', () => {
+  const out = cleanMessages([
+    { role: 'assistant', content: 'stray' },
+    { role: 'user', content: ' a ' }, { role: 'user', content: 'b' },
+    { role: 'system', content: 'ignored' },
+    { role: 'assistant', content: 'c' }, { role: 'user', content: 'd' },
+  ]);
+  assert.deepEqual(out, [{ role: 'user', content: 'a\nb' }, { role: 'assistant', content: 'c' }, { role: 'user', content: 'd' }]);
+  assert.deepEqual(cleanMessages([{ role: 'user', content: 'a' }, { role: 'assistant', content: 'b' }]), []);
+});
+
+test('non-API paths are served from static assets', async () => {
+  const res = await worker.fetch(new Request('http://local/'), env());
+  assert.equal(await res.text(), '<html>face</html>');
+});
+
+test('emotion lists match between worker and face', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../public/face.js', import.meta.url), 'utf8');
+  const block = src.slice(src.indexOf('const EXPR = {'), src.indexOf('};', src.indexOf('const EXPR = {')));
+  const faceNames = [...block.matchAll(/^\s{2}(\w+):/gm)].map(m => m[1]).filter(n => n !== 'listening');
+  assert.deepEqual(faceNames, EMOTIONS);
+});

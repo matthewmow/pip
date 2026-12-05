@@ -1,0 +1,20 @@
+{
+  // Cloudflare Worker that serves /public and handles /api/*.
+  "$schema": "node_modules/wrangler/config-schema.json",
+  "name": "pip",
+  "main": "src/worker.js",
+  "compatibility_date": "2026-11-01",
+  "assets": {
+    "directory": "./public",
+    "binding": "ASSETS"
+  },
+  "observability": { "enabled": true },
+  "vars": {
+    // Fast and cheap for chat. Switch to "claude-sonnet-5-5" for a smarter, pricier brain.
+    "MODEL": "claude-haiku-5-5",
+    "ROBOT_NAME": "Pip"
+  }
+  // Secrets (never commit these): ANTHROPIC_API_KEY, ACCESS_TOKEN
+  //   npx wrangler secret put ANTHROPIC_API_KEY
+  //   npx wrangler secret put ACCESS_TOKEN
+}

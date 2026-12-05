@@ -1,0 +1,16 @@
+{
+  "name": "pip",
+  "version": "0.2.0",
+  "private": true,
+  "description": "A glowing robot face with Claude as its brain, on Cloudflare Workers.",
+  "type": "module",
+  "scripts": {
+    "dev": "wrangler dev",
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.js",
+    "tail": "wrangler tail"
+  },
+  "devDependencies": {
+    "wrangler": "^4"
+  }
+}
