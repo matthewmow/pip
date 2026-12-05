@@ -31,6 +31,7 @@ const persona = () => personas.find(p => p.id === store.get('rf_persona')) || pe
 fetch('/api/health').then(r => r.json()).then(d => {
   personas = Array.isArray(d.personalities) ? d.personalities : [];
   defaultPersona = d.defaultPersonality || defaultPersona;
+  $('memoryLink').hidden = !d.memory;
 }).catch(() => { /* settings just won't offer personalities */ });
 
 // ---------- conversation ----------
@@ -56,18 +57,6 @@ function fakeSpeak(text) {
 
 const voiceOn = () => voice.canSpeak && store.get('rf_speak') !== 'off';
 
-// Say a line out loud with the mouth moving for as long as the audio plays.
-function speakReply(text) {
-  clearTimeout(speakTimer);
-  if (!voiceOn()) return fakeSpeak(text);
-  voice.say(text, {
-    voice: store.get('rf_voice'),
-    ...persona()?.voice, // rate and pitch to suit the personality
-    onStart: () => face.speak(true),
-    onEnd: () => { face.speak(false); settleLater(); },
-  });
-}
-
 function hush() {
   clearTimeout(speakTimer);
   voice.stopSpeaking();
@@ -79,36 +68,116 @@ function settleLater() {
   idleTimer = setTimeout(() => { if (!busy) face.set('neutral'); }, 15000);
 }
 
+// ---------- conversations (what memory groups messages by) ----------
+// A conversation ends after 10 quiet minutes, on "Clear conversation", or when the page closes.
+// Ending one asks the Worker to summarize it into long-term memory.
+const CONVERSATION_IDLE_MS = 10 * 60 * 1000;
+let conversationId = null, lastActivity = 0;
+const authHeaders = () => ({ 'content-type': 'application/json', 'x-access-token': store.get('rf_token') });
+const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } })();
+
+function endConversation() {
+  if (!conversationId) return;
+  const id = conversationId;
+  conversationId = null;
+  history = [];
+  fetch('/api/memory/end', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ conversationId: id }), keepalive: true })
+    .catch(() => { /* the Worker summarizes stale conversations later anyway */ });
+}
+function currentConversation() {
+  if (conversationId && Date.now() - lastActivity > CONVERSATION_IDLE_MS) endConversation();
+  conversationId ??= crypto.randomUUID();
+  lastActivity = Date.now();
+  return conversationId;
+}
+addEventListener('pagehide', endConversation);
+
+// Read newline-delimited JSON events from a streamed response.
+async function* ndjson(body) {
+  const reader = body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true });
+    let i;
+    while ((i = buf.indexOf('\n')) >= 0) {
+      const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1);
+      if (line) yield JSON.parse(line);
+    }
+    if (done) return;
+  }
+}
+
+const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good question, checking now.', 'Hang on, looking it up.'];
+
+// Send a message and play the reply as it streams in: the face changes as soon as the
+// emotion arrives, the caption fills in word by word, and each finished sentence is
+// spoken while the rest is still on its way.
 async function send(text) {
   if (busy || !text.trim()) return;
   busy = true; $('sendBtn').disabled = true;
   clearTimeout(idleTimer);
+  const convId = currentConversation();
   history.push({ role: 'user', content: text.trim() });
   history = history.slice(-MAX_TURNS);
   face.set('thinking');
 
+  const speaking = voiceOn(), splitter = voice.sentenceSplitter();
+  let speaker = null, said = '';
+  const speak = sentence => {
+    if (!speaking || !sentence?.trim()) return;
+    speaker ??= voice.createSpeaker({
+      voice: store.get('rf_voice'),
+      ...persona()?.voice, // rate and pitch to suit the personality
+      onStart: () => face.speak(true),
+      onPause: () => face.speak(false), // quiet while a search runs
+      onEnd: () => { face.speak(false); settleLater(); },
+    });
+    speaker.push(sentence);
+  };
+
   try {
     const res = await fetch('/api/chat', {
       method: 'POST',
-      headers: { 'content-type': 'application/json', 'x-access-token': store.get('rf_token') },
-      body: JSON.stringify({ messages: history, personality: persona()?.id }),
+      headers: authHeaders(),
+      body: JSON.stringify({ stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone }),
     });
-    const data = await res.json().catch(() => ({}));
     if (res.status === 401) {
       history.pop();
       face.set('grumpy');
       showCaption('I need the access token first. Tap ⚙ to add it.', true);
       return;
     }
-    if (!res.ok) throw new Error(data.error || `HTTP ${res.status}`);
+    if (!res.ok) {
+      const data = await res.json().catch(() => ({}));
+      throw new Error(data.error || `HTTP ${res.status}`);
+    }
 
-    history.push({ role: 'assistant', content: data.say });
-    face.set(EMOTIONS.includes(data.emotion) ? data.emotion : 'neutral');
-    if (data.look) face.look(data.look.x, data.look.y, 1500);
-    showCaption(data.say);
-    speakReply(data.say);
+    let reply = null, searched = false;
+    for await (const ev of ndjson(res.body)) {
+      if (ev.t === 'searching') {
+        // Searches take a few seconds: say so out loud, and show what's being looked up.
+        face.set('thinking');
+        showCaption(ev.query ? `Looking up “${ev.query}”…` : 'Looking that up…');
+        if (!searched) speak(LOOKUP_LINES[Math.floor(Math.random() * LOOKUP_LINES.length)]);
+        searched = true;
+      } else if (ev.t === 'emotion' && EMOTIONS.includes(ev.emotion)) face.set(ev.emotion);
+      else if (ev.t === 'say') { said += ev.text; showCaption(said); splitter.feed(ev.text).forEach(speak); }
+      else if (ev.t === 'done') reply = ev;
+      else if (ev.t === 'error') throw new Error(ev.error);
+    }
+    if (!reply) throw new Error('The reply ended early.');
+
+    speak(said.trim() ? splitter.flush() : reply.say); // nothing streamed? say the final line whole
+    speaker?.end();
+    history.push({ role: 'assistant', content: reply.say });
+    face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
+    if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
+    showCaption(reply.say);
+    if (!speaking) fakeSpeak(reply.say);
   } catch (err) {
     console.error('chat failed:', err);
+    speaker?.stop();
     history.pop();
     face.set('sad');
     showCaption("I couldn't reach my brain just now. Try again?", true);
@@ -272,7 +341,7 @@ $('testVoice').onclick = () => {
     onEnd: () => face.speak(false),
   });
 };
-$('clearChat').onclick = () => { history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
+$('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
 
 // ---------- test controls tray ----------
 $('trayBtn').onclick = () => tray.classList.toggle('hidden');

@@ -1,0 +1,111 @@
+// memory.js — the "What Pip remembers" page: view, edit and delete facts and conversations.
+import { COLORS } from './face.js';
+
+const $ = id => document.getElementById(id);
+const token = (() => { try { return localStorage.getItem('rf_token') || ''; } catch { return ''; } })();
+const color = (() => { try { return localStorage.getItem('rf_color') || ''; } catch { return ''; } })();
+if (COLORS[color]) document.documentElement.style.setProperty('--glow', `rgb(${COLORS[color].join(',')})`);
+
+function status(text, isErr = false) {
+  const el = $('status');
+  el.hidden = !text; el.textContent = text || ''; el.classList.toggle('err', isErr);
+}
+
+async function api(method, path, body) {
+  const res = await fetch(path, {
+    method,
+    headers: { 'content-type': 'application/json', 'x-access-token': token },
+    body: body ? JSON.stringify(body) : undefined,
+  });
+  const data = await res.json().catch(() => ({}));
+  if (res.status === 401) throw new Error('Pip needs the access token first. Go back, tap ⚙ and add it.');
+  if (!res.ok) throw new Error(data.error || `Something went wrong (HTTP ${res.status}).`);
+  return data;
+}
+
+const when = ms => new Date(ms).toLocaleString(undefined, { weekday: 'short', month: 'short', day: 'numeric', hour: 'numeric', minute: '2-digit' });
+
+function iconButton(label, onClick) {
+  const b = document.createElement('button');
+  b.type = 'button'; b.className = 'del'; b.textContent = 'Delete'; b.setAttribute('aria-label', label);
+  b.onclick = onClick;
+  return b;
+}
+
+function renderFacts(facts) {
+  const ul = $('facts');
+  ul.replaceChildren();
+  $('noFacts').hidden = facts.length > 0;
+  $('factCount').textContent = facts.length ? `(${facts.length})` : '';
+  for (const f of facts) {
+    const li = document.createElement('li');
+    const input = document.createElement('input');
+    input.type = 'text'; input.value = f.text; input.maxLength = 200;
+    input.setAttribute('aria-label', 'Fact');
+    input.title = `Added ${when(f.created_at)}. Edit and press Enter to save.`;
+    const save = async () => {
+      const text = input.value.trim();
+      if (!text) { input.value = f.text; return; }
+      if (text === f.text) return;
+      try { f.text = (await api('PATCH', `/api/memory/facts/${f.id}`, { text })).text; status('Saved.'); }
+      catch (err) { input.value = f.text; status(err.message, true); }
+    };
+    input.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } if (ev.key === 'Escape') { input.value = f.text; input.blur(); } });
+    input.addEventListener('blur', save);
+    li.append(input, iconButton(`Delete fact: ${f.text}`, async () => {
+      try { await api('DELETE', `/api/memory/facts/${f.id}`); li.remove(); load(false); status('Forgotten.'); }
+      catch (err) { status(err.message, true); }
+    }));
+    ul.append(li);
+  }
+}
+
+function renderConvs(convs) {
+  const ul = $('convs');
+  ul.replaceChildren();
+  $('noConvs').hidden = convs.length > 0;
+  $('convCount').textContent = convs.length ? `(${convs.length})` : '';
+  for (const c of convs) {
+    const li = document.createElement('li');
+    li.className = 'conv';
+    const body = document.createElement('div');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${when(c.started_at)} · ${c.messages} message${c.messages === 1 ? '' : 's'}`;
+    const summary = document.createElement('p');
+    summary.className = c.summary ? 'summary' : 'summary pending';
+    summary.textContent = c.summary || 'Not summarized yet. This happens after the conversation ends.';
+    body.append(meta, summary);
+    li.append(body, iconButton(`Delete conversation from ${when(c.started_at)}`, async () => {
+      try { await api('DELETE', `/api/memory/conversations/${c.id}`); li.remove(); load(false); status('Conversation deleted.'); }
+      catch (err) { status(err.message, true); }
+    }));
+    ul.append(li);
+  }
+}
+
+async function load(clearStatus = true) {
+  try {
+    const data = await api('GET', '/api/memory');
+    renderFacts(data.facts);
+    renderConvs(data.conversations);
+    if (clearStatus) status('');
+  } catch (err) { status(err.message, true); }
+}
+
+$('addFact').addEventListener('submit', async ev => {
+  ev.preventDefault();
+  const text = $('newFact').value.trim();
+  if (!text) return;
+  try { await api('POST', '/api/memory/facts', { text }); $('newFact').value = ''; await load(false); status('Added.'); }
+  catch (err) { status(err.message, true); }
+});
+
+$('forgetAll').onclick = async () => {
+  if (!confirm('Forget everything Pip remembers? This deletes all facts and conversations and can\'t be undone.')) return;
+  try { await api('DELETE', '/api/memory'); await load(false); status('Pip has forgotten everything.'); }
+  catch (err) { status(err.message, true); }
+};
+
+status('Loading…');
+load();

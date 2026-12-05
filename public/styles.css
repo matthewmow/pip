@@ -78,6 +78,42 @@ legend { padding: 0; margin-bottom: 10px; font-size: 14px; color: var(--dim); }
 }
 .swatch[aria-checked="true"] { border-color: #fff; }
 
+.linkrow {
+  display: flex; justify-content: space-between; align-items: center; min-height: 44px; margin-top: 6px;
+  padding: 0 4px; color: var(--glow); text-decoration: none; font-size: 15px;
+}
+.linkrow[hidden] { display: none; }
+.linkrow:hover, .linkrow:focus-visible { text-decoration: underline; }
+
+/* memory page */
+body.page { overflow: auto; height: auto; min-height: 100%; -webkit-user-select: text; user-select: text; }
+.mem { max-width: 680px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
+.mem-head h1 { margin: 12px 0 8px; font-size: 28px; }
+.mem h2 { font-size: 18px; margin: 32px 0 12px; }
+.mem .count { color: var(--dim); font-weight: 400; }
+.back { color: var(--glow); text-decoration: none; display: inline-block; min-height: 44px; line-height: 44px; }
+.back:hover, .back:focus-visible { text-decoration: underline; }
+.status { margin: 16px 0 0; padding: 10px 14px; border-radius: 12px; background: rgba(255, 255, 255, .06); }
+.status.err { color: #ffb08a; }
+.add-row { display: flex; gap: 8px; margin-bottom: 12px; }
+.mem input[type=text] {
+  flex: 1; min-width: 0; min-height: 44px; font: inherit; color: var(--ink);
+  background: rgba(255, 255, 255, .06); border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; padding: 8px 12px;
+}
+.list { list-style: none; margin: 0; padding: 0; display: grid; gap: 8px; }
+.list li { display: flex; gap: 8px; align-items: center; }
+.list li input[type=text] { background: transparent; border-color: rgba(255, 255, 255, .08); }
+.list li input[type=text]:hover { border-color: rgba(255, 255, 255, .2); }
+.list li.conv { align-items: flex-start; padding: 12px 14px; border: 1px solid rgba(255, 255, 255, .08); border-radius: 12px; }
+.list li.conv > div { flex: 1; min-width: 0; }
+.meta { font-size: 13px; color: var(--dim); }
+.summary { margin: 4px 0 0; }
+.summary.pending { color: var(--dim); font-style: italic; }
+.del { font-size: 14px; padding: 6px 14px; color: #ffcbb3; }
+.empty { color: var(--dim); }
+.danger { margin-top: 40px; padding-top: 20px; border-top: 1px solid rgba(255, 255, 255, .1); }
+.danger button { color: #ffb08a; border-color: rgba(255, 140, 90, .45); }
+
 /* push-to-talk */
 #micBtn { display: grid; place-items: center; width: 44px; padding: 0; touch-action: none; -webkit-touch-callout: none; }
 #micBtn[hidden] { display: none; }

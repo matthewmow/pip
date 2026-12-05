@@ -78,6 +78,7 @@ export function unlock() {
   synth.speak(u);
 }
 
+// Whatever is speaking now (a say() call or a speaker), so stopSpeaking() can end it.
 let current = null;
 export function stopSpeaking() {
   if (!canSpeak) return;
@@ -86,29 +87,19 @@ export function stopSpeaking() {
   c?.finish();
 }
 
-// say(text, { voice, rate, pitch, onStart, onEnd }) speaks the text. onEnd always fires
-// exactly once: on finish, error, cancel, or a safety timeout (Chrome sometimes drops onend).
-// Defaults lean upbeat: a touch quicker and brighter than normal speech.
-export function say(text, { voice, rate = 1.1, pitch = 1.25, onStart = () => {}, onEnd = () => {} } = {}) {
-  if (!canSpeak || !text) { onEnd(); return; }
-  stopSpeaking();
-
+// Speak one utterance without cancelling anything. done() fires exactly once: on finish,
+// error, cancel, or a safety timeout (Chrome sometimes drops onend).
+function utter(text, { voice, rate, pitch }, started, done) {
   const u = new SpeechSynthesisUtterance(text);
   const v = pickVoice(voice);
   if (v) { u.voice = v; u.lang = v.lang; }
   u.rate = rate; u.pitch = pitch;
 
   let ended = false, safety = null;
-  const finish = () => {
-    if (ended) return;
-    ended = true; clearTimeout(safety);
-    if (current?.u === u) current = null;
-    onEnd();
-  };
-  current = { u, finish };
+  const finish = () => { if (ended) return; ended = true; clearTimeout(safety); done(); };
   u.onstart = () => {
-    onStart();
-    // ~170 words a minute at rate 1, plus slack. Short replies only, so this rarely matters.
+    started();
+    // ~170 words a minute at rate 1, plus slack.
     const words = text.trim().split(/\s+/).length;
     safety = setTimeout(finish, (words / (2.8 * rate)) * 1000 + 4000);
   };
@@ -117,4 +108,84 @@ export function say(text, { voice, rate = 1.1, pitch = 1.25, onStart = () => {},
   synth.speak(u);
   // If speech never starts (blocked, no voices), don't leave the face hanging.
   setTimeout(() => { if (!ended && !synth.speaking && !synth.pending) finish(); }, 2500);
+  return finish;
+}
+
+// Defaults lean upbeat: a touch quicker and brighter than normal speech.
+const DEFAULTS = { rate: 1.1, pitch: 1.25 };
+
+// say(text, { voice, rate, pitch, onStart, onEnd }) speaks the text, interrupting anything
+// already speaking. onEnd always fires exactly once.
+export function say(text, { onStart = () => {}, onEnd = () => {}, ...opts } = {}) {
+  if (!canSpeak || !text) { onEnd(); return; }
+  stopSpeaking();
+  const me = {};
+  me.finish = utter(text, { ...DEFAULTS, ...opts }, onStart, () => { if (current === me) current = null; onEnd(); });
+  current = me;
+}
+
+// A speaker for a reply that arrives in pieces: push() sentences as they come and they play
+// back to back; end() when no more are coming. onStart fires whenever speech starts (again),
+// onPause when it runs out of sentences before end() (e.g. waiting on a web search), and
+// onEnd once the last one finishes (or stop() / stopSpeaking() cuts it off).
+export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = () => {}, ...opts } = {}) {
+  const o = { ...DEFAULTS, ...opts };
+  const queue = [];
+  let busy = false, closed = false, finished = false, started = false, cutCurrent = null;
+
+  const finishAll = () => {
+    if (finished) return;
+    finished = true; queue.length = 0;
+    if (current === me) current = null;
+    onEnd();
+  };
+  const next = () => {
+    if (finished) return;
+    const text = queue.shift();
+    if (text === undefined) {
+      busy = false; cutCurrent = null;
+      if (closed) finishAll(); else if (started) { started = false; onPause(); }
+      return;
+    }
+    busy = true;
+    cutCurrent = utter(text, o, () => { if (!started) { started = true; onStart(); } }, next);
+  };
+  const me = { finish: finishAll }; // what stopSpeaking() calls
+
+  if (!canSpeak) return { push() {}, end: onEnd, stop: onEnd };
+  stopSpeaking();
+  current = me;
+  return {
+    push(text) {
+      if (finished || !text?.trim()) return;
+      queue.push(text.trim());
+      if (!busy) next();
+    },
+    end() { closed = true; if (!busy && !queue.length) finishAll(); },
+    stop() { if (current === me) { current = null; synth.cancel(); } cutCurrent = null; finishAll(); },
+  };
+}
+
+// Split text that is still arriving into finished sentences. feed() returns the sentences
+// completed so far; flush() returns whatever is left at the end.
+export function sentenceSplitter() {
+  let buf = '';
+  // A sentence ends at . ! ? or … (plus closing quotes/brackets) followed by a space.
+  // Short fragments ("Oh!") are joined to the next sentence so speech doesn't stutter.
+  const END = /[.!?…]+["')\]]*\s+/g;
+  return {
+    feed(text) {
+      buf += text;
+      const out = [];
+      let m, last = 0;
+      END.lastIndex = 0;
+      while ((m = END.exec(buf))) {
+        const piece = buf.slice(last, m.index + m[0].length);
+        if (piece.trim().length >= 12) { out.push(piece); last = m.index + m[0].length; }
+      }
+      buf = buf.slice(last);
+      return out;
+    },
+    flush() { const rest = buf; buf = ''; return rest; },
+  };
 }

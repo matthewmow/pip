@@ -1,6 +1,11 @@
 // worker.js — serves the face (static files in /public) and proxies chat to Claude.
 // The Claude API key lives only here, as a Worker secret. The browser never sees it.
 
+import {
+  validConversationId, loadMemory, memoryPrompt, saveTurn, staleConversations, summarize,
+  listMemory, addFact, editFact, deleteFact, deleteConversation, forgetEverything,
+} from './memory.js';
+
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
 export const EMOTIONS = ['neutral', 'happy', 'curious', 'thinking', 'surprised', 'sleepy', 'sad', 'grumpy', 'love'];
@@ -51,8 +56,11 @@ export const PERSONALITIES = {
 // Not exported: Workers treats named exports of the main module as entrypoints, and a string can't be one.
 const DEFAULT_PERSONALITY = 'playful';
 
-export function systemPrompt(name, personality = DEFAULT_PERSONALITY) {
+export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
+  let when;
+  try { when = new Date(now).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }); }
+  catch { when = new Date(now).toUTCString(); }
   return `You are ${name}, a small desk robot with a glowing face on a screen. You live on your owner's desk and chat with them.
 
 Personality: ${p.prompt} You are honest that you are an AI, and you don't pretend to have a body beyond your face and screen.
@@ -63,25 +71,38 @@ How you talk:
 - Plain conversational text only: no markdown, lists, emoji or stage directions.
 - Match the person's energy. If they want depth, you can say more.
 
-Every reply goes through the "express" tool. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something.`;
+It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}
+${memory ? '\n' + memoryPrompt(memory, tz) + '\n' : ''}
+Answering questions:
+- You're a capable assistant as well as a companion. When asked a question, give the actual answer first, then any brief context. A question can take up to four or five sentences if it needs them.
+${search ? `- You can search the web. Use it for anything current or specific you can't be sure of: weather, scores, schedules, odds, news, prices, opening hours, recent events. Don't search for chit-chat or things you already know well.
+- Say what you found the way a friend would out loud: round the numbers, no links or source lists, and mention the source only if it matters ("ESPN has them as six-point favorites"). If results disagree or look stale, say so.
+- If a search needs their location and you don't know it, ask, then remember it.` : `- You can't look things up right now. For live information (weather, scores, news), say you can't check at the moment rather than guessing.`}
+- Never make up live details like the weather, scores or prices.
+
+Every reply ends with exactly one call to the "express" tool: that is the only way your words reach your owner. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something.`;
 }
 
+// Property order matters: the face changes as soon as "emotion" streams in, then "say"
+// streams word by word so speech can start at the first sentence.
 const EXPRESS_TOOL = {
   name: 'express',
   description: 'Say something out loud and show a facial expression while saying it.',
   input_schema: {
     type: 'object',
     properties: {
-      say: { type: 'string', description: 'What to say. Short, plain conversational text.' },
       emotion: { type: 'string', enum: EMOTIONS, description: 'Facial expression to show while speaking.' },
+      say: { type: 'string', description: 'What to say. Short, plain conversational text.' },
       look: {
         type: 'object',
         description: 'Optional glance direction. x: -1 left to 1 right; y: -1 up to 1 down.',
         properties: { x: { type: 'number' }, y: { type: 'number' } },
         required: ['x', 'y'],
       },
+      remember: { type: 'array', items: { type: 'string' }, description: 'Optional. New lasting facts about the owner to remember, short and third person. Usually omitted.' },
+      forget: { type: 'array', items: { type: 'integer' }, description: 'Optional. Ids of remembered facts to delete because the owner asked or they are now wrong.' },
     },
-    required: ['say', 'emotion'],
+    required: ['emotion', 'say'],
   },
 };
 
@@ -105,6 +126,7 @@ export function cleanMessages(input) {
 
 const clamp = v => Math.max(-1, Math.min(1, Number(v) || 0));
 
+// Full reply, including memory fields the browser never needs to see.
 export function parseReply(data) {
   const blocks = Array.isArray(data?.content) ? data.content : [];
   const tool = blocks.find(b => b.type === 'tool_use' && b.name === 'express');
@@ -115,14 +137,173 @@ export function parseReply(data) {
   const emotion = EMOTIONS.includes(input.emotion) ? input.emotion : 'neutral';
   const reply = { say, emotion };
   if (input.look && typeof input.look === 'object') reply.look = { x: clamp(input.look.x), y: clamp(input.look.y) };
+  if (Array.isArray(input.remember) && input.remember.length) reply.remember = input.remember.filter(t => typeof t === 'string');
+  if (Array.isArray(input.forget) && input.forget.length) reply.forget = input.forget.map(Number).filter(Number.isInteger);
   return reply;
 }
 
-async function chat(request, env) {
-  if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
-  if (env.ACCESS_TOKEN && request.headers.get('x-access-token') !== env.ACCESS_TOKEN) {
-    return json({ error: 'unauthorized' }, 401);
+// What the browser gets: say, emotion, look.
+const forBrowser = ({ remember, forget, ...rest }) => rest;
+
+// Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
+// gives { text: 'Hel', done: false } for "say". Handles escapes; returns null if the key hasn't started.
+export function partialString(json, key) {
+  const m = new RegExp(`"${key}"\\s*:\\s*"`).exec(json);
+  if (!m) return null;
+  let i = m.index + m[0].length, out = '';
+  while (i < json.length) {
+    const c = json[i];
+    if (c === '"') return { text: out, done: true };
+    if (c === '\\') {
+      const n = json[i + 1];
+      if (n === undefined) break;
+      if (n === 'u') {
+        const hex = json.slice(i + 2, i + 6);
+        if (hex.length < 4) break;
+        out += String.fromCharCode(parseInt(hex, 16)); i += 6; continue;
+      }
+      out += { n: '\n', t: '\t', r: '\r', b: '\b', f: '\f' }[n] ?? n; i += 2; continue;
+    }
+    out += c; i++;
   }
+  return { text: out, done: false };
+}
+
+// Parse a server-sent event stream into JSON events.
+export async function* sseEvents(body) {
+  const reader = body.getReader(), dec = new TextDecoder();
+  let buf = '';
+  for (;;) {
+    const { value, done } = await reader.read();
+    if (value) buf += dec.decode(value, { stream: true }).replace(/\r\n/g, '\n');
+    let i;
+    while ((i = buf.indexOf('\n\n')) >= 0) {
+      const chunk = buf.slice(0, i); buf = buf.slice(i + 2);
+      const data = chunk.split('\n').filter(l => l.startsWith('data:')).map(l => l.slice(5).trimStart()).join('\n');
+      if (data) { try { yield JSON.parse(data); } catch { /* skip a malformed event */ } }
+    }
+    if (done) return;
+  }
+}
+
+function claudeFetch(env, body) {
+  return fetch('https://api.anthropic.com/v1/messages', {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
+    body: JSON.stringify({ model: env.MODEL || 'claude-haiku-5-5', ...body }),
+  });
+}
+
+// One forced tool call, no streaming; returns the tool input or null. Used for memory summaries.
+function toolCaller(env) {
+  return async ({ system, tools, tool, messages }) => {
+    const res = await claudeFetch(env, { max_tokens: 2000, system, tools, tool_choice: { type: 'tool', name: tool }, messages });
+    if (!res.ok) { console.error('Claude API error (memory)', res.status, (await res.text()).slice(0, 300)); return null; }
+    const data = await res.json();
+    return data.content?.find(b => b.type === 'tool_use' && b.name === tool)?.input || null;
+  };
+}
+
+// Stream Claude's reply to the browser as newline-delimited JSON:
+//   {"t":"emotion","emotion":"happy"}   as soon as the emotion is known
+//   {"t":"say","text":"Oh hi"}          pieces of the line as they arrive
+//   {"t":"searching","query":"..."}     Claude is searching the web (before it answers)
+//   {"t":"done","say":...,"emotion":...,"look":...}   the final reply
+//   {"t":"error","error":"..."}         if the stream breaks
+function streamToBrowser(claudeRes, onDone) {
+  const enc = new TextEncoder();
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter();
+  const send = obj => w.write(enc.encode(JSON.stringify(obj) + '\n'));
+
+  (async () => {
+    let buf = '', toolIdx = null, sentSay = 0, sentEmotion = false, text = '';
+    const searches = new Map(); // block index -> partial query JSON
+    try {
+      for await (const ev of sseEvents(claudeRes.body)) {
+        const block = ev.content_block;
+        if (ev.type === 'content_block_start' && block?.type === 'tool_use' && block.name === 'express') {
+          toolIdx = ev.index;
+        } else if (ev.type === 'content_block_start' && block?.type === 'server_tool_use' && block.name === 'web_search') {
+          searches.set(ev.index, '');
+        } else if (ev.type === 'content_block_delta' && searches.has(ev.index) && ev.delta?.type === 'input_json_delta') {
+          searches.set(ev.index, searches.get(ev.index) + ev.delta.partial_json);
+        } else if (ev.type === 'content_block_stop' && searches.has(ev.index)) {
+          let query = '';
+          try { query = String(JSON.parse(searches.get(ev.index) || '{}').query || ''); } catch { /* show no query */ }
+          searches.delete(ev.index);
+          await send({ t: 'searching', query: query.slice(0, 200) });
+        } else if (ev.type === 'content_block_delta' && ev.delta?.type === 'text_delta') {
+          text += ev.delta.text; // only used if Claude never calls express
+        } else if (ev.type === 'content_block_delta' && ev.index === toolIdx && ev.delta?.type === 'input_json_delta') {
+          buf += ev.delta.partial_json;
+          if (!sentEmotion) {
+            const e = partialString(buf, 'emotion');
+            if (e?.done && EMOTIONS.includes(e.text)) { sentEmotion = true; await send({ t: 'emotion', emotion: e.text }); }
+          }
+          const s = partialString(buf, 'say');
+          if (s && s.text.length > sentSay) { await send({ t: 'say', text: s.text.slice(sentSay) }); sentSay = s.text.length; }
+        } else if (ev.type === 'message_delta' && ev.delta?.stop_reason && ev.delta.stop_reason !== 'tool_use') {
+          console.warn('reply stopped early:', ev.delta.stop_reason, ev.usage || '');
+        } else if (ev.type === 'error') {
+          throw new Error(ev.error?.message || 'stream error');
+        }
+      }
+      // Eager streaming skips the API's own validation, so the JSON may be cut short: fall back to what streamed.
+      let input;
+      try { input = JSON.parse(buf || '{}'); } catch { input = { say: partialString(buf, 'say')?.text, emotion: partialString(buf, 'emotion')?.text }; }
+      const content = [{ type: 'tool_use', name: 'express', input }];
+      if (toolIdx === null && text.trim()) content.push({ type: 'text', text }); // answered in plain text instead
+      const reply = parseReply({ content });
+      await send({ t: 'done', ...forBrowser(reply) });
+      onDone(reply);
+    } catch (err) {
+      console.error('stream failed:', err);
+      await send({ t: 'error', error: 'The reply was cut off.' }).catch(() => {});
+    } finally {
+      await w.close().catch(() => {});
+    }
+  })();
+
+  return new Response(readable, { headers: { 'content-type': 'application/x-ndjson; charset=utf-8', 'cache-control': 'no-store' } });
+}
+
+// Anthropic's server-side web search, run inside the same API call. Haiku 5.5 takes the basic
+// version; newer Sonnet/Opus models take the one that filters results before reading them.
+// Set WEB_SEARCH = "off" to disable. Billed per search on top of tokens.
+function webSearchTool(env, cf = {}, tz = 'UTC') {
+  if (env.WEB_SEARCH === 'off') return null;
+  const model = env.MODEL || 'claude-haiku-5-5';
+  const tool = {
+    type: /haiku/.test(model) ? 'web_search_20250305' : 'web_search_20260209',
+    name: 'web_search',
+    max_uses: 3,
+  };
+  const loc = { type: 'approximate', timezone: tz };
+  if (cf?.city) loc.city = cf.city;
+  if (cf?.region) loc.region = cf.region;
+  if (/^[A-Z]{2}$/.test(cf?.country || '')) loc.country = cf.country;
+  tool.user_location = loc;
+  return tool;
+}
+
+const authorized = (request, env) => !env.ACCESS_TOKEN || request.headers.get('x-access-token') === env.ACCESS_TOKEN;
+const later = (ctx, promise) => {
+  const p = promise.catch(err => console.error('background task failed:', err));
+  if (ctx?.waitUntil) ctx.waitUntil(p);
+  return p;
+};
+
+// After a reply: store the exchange, then summarize any conversations that have gone quiet.
+async function remember(env, convId, userText, reply) {
+  if (!env.DB || !convId) return;
+  await saveTurn(env.DB, convId, userText, reply);
+  for (const id of await staleConversations(env.DB, Date.now(), convId)) await summarize(env.DB, id, toolCaller(env));
+}
+
+async function chat(request, env, ctx) {
+  if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
+  if (!authorized(request, env)) return json({ error: 'unauthorized' }, 401);
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'The Worker has no ANTHROPIC_API_KEY secret set.' }, 500);
 
   let body;
@@ -130,21 +311,27 @@ async function chat(request, env) {
   const messages = cleanMessages(body?.messages);
   if (!messages.length) return json({ error: 'Send at least one user message.' }, 400);
 
-  const res = await fetch('https://api.anthropic.com/v1/messages', {
-    method: 'POST',
-    headers: {
-      'content-type': 'application/json',
-      'x-api-key': env.ANTHROPIC_API_KEY,
-      'anthropic-version': '2023-06-01',
-    },
-    body: JSON.stringify({
-      model: env.MODEL || 'claude-haiku-5-5',
-      max_tokens: 400,
-      system: systemPrompt(env.ROBOT_NAME || 'Pip', body?.personality),
-      tools: [EXPRESS_TOOL],
-      tool_choice: { type: 'tool', name: 'express' },
-      messages,
-    }),
+  const convId = validConversationId(body.conversationId) ? body.conversationId : null;
+  const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
+  let memory = null;
+  if (env.DB) {
+    try { memory = await loadMemory(env.DB, convId); } catch (err) { console.error('memory load failed:', err); }
+  }
+
+  const stream = body.stream === true;
+  const search = webSearchTool(env, request.cf, tz);
+  const cf = request.cf || {};
+  const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
+  const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
+  const res = await claudeFetch(env, {
+    max_tokens: 3000, // a ceiling, not a cost: thinking and search summaries count toward it
+    system: systemPrompt(env.ROBOT_NAME || 'Pip', body.personality, { memory, tz, place, search: !!search }),
+    // With search on, Claude must be free to search before answering, so express can't be forced.
+    tools: search ? [search, express] : [express],
+    tool_choice: search ? { type: 'auto' } : { type: 'tool', name: 'express' },
+    output_config: { effort: env.EFFORT || 'low' }, // chat replies are short; low effort answers fastest
+    messages,
+    ...(stream && { stream: true }),
   });
 
   if (!res.ok) {
@@ -152,16 +339,59 @@ async function chat(request, env) {
     console.error('Claude API error', res.status, detail);
     return json({ error: `Claude API error ${res.status}` }, 502);
   }
-  return json(parseReply(await res.json()));
+
+  const userText = messages[messages.length - 1].content;
+  const done = reply => later(ctx, remember(env, convId, userText, reply));
+  if (stream) return streamToBrowser(res, done);
+
+  const reply = parseReply(await res.json());
+  done(reply);
+  return json(forBrowser(reply));
+}
+
+// ---------- /api/memory: the owner's view of what Pip remembers ----------
+async function memoryApi(request, env, ctx, path) {
+  if (!authorized(request, env)) return json({ error: 'unauthorized' }, 401);
+  if (!env.DB) return json({ error: 'Memory is not set up on this Worker.' }, 503);
+  const db = env.DB, method = request.method;
+  const body = ['POST', 'PATCH'].includes(method) ? await request.json().catch(() => ({})) : {};
+  let m;
+
+  if (path === '/api/memory' && method === 'GET') return json(await listMemory(db));
+  if (path === '/api/memory' && method === 'DELETE') { await forgetEverything(db); return json({ ok: true }); }
+  if (path === '/api/memory/end' && method === 'POST') {
+    // The browser says a conversation is over: summarize it now rather than waiting for it to go stale.
+    if (validConversationId(body.conversationId)) later(ctx, summarize(db, body.conversationId, toolCaller(env)));
+    return json({ ok: true });
+  }
+  if (path === '/api/memory/facts' && method === 'POST') {
+    const fact = await addFact(db, body.text);
+    return fact ? json(fact, 201) : json({ error: 'Fact text is required.' }, 400);
+  }
+  if ((m = path.match(/^\/api\/memory\/facts\/(\d+)$/))) {
+    const id = Number(m[1]);
+    if (method === 'DELETE') { await deleteFact(db, id); return json({ ok: true }); }
+    if (method === 'PATCH') {
+      const fact = await editFact(db, id, body.text);
+      return fact ? json(fact) : json({ error: 'Not found, or empty text.' }, 404);
+    }
+  }
+  if ((m = path.match(/^\/api\/memory\/conversations\/([\w-]{8,64})$/)) && method === 'DELETE') {
+    await deleteConversation(db, m[1]);
+    return json({ ok: true });
+  }
+  return json({ error: 'Not found' }, 404);
 }
 
 export default {
-  async fetch(request, env) {
+  async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
-    if (pathname === '/api/chat') return chat(request, env);
+    if (pathname === '/api/chat') return chat(request, env, ctx);
+    if (pathname === '/api/memory' || pathname.startsWith('/api/memory/')) return memoryApi(request, env, ctx, pathname);
     if (pathname === '/api/health') {
       return json({
         ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,
+        memory: !!env.DB,
         defaultPersonality: DEFAULT_PERSONALITY,
         personalities: Object.entries(PERSONALITIES).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb, voice: p.voice })),
       });

@@ -1,0 +1,43 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>What Pip remembers</title>
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="page">
+<main class="mem">
+  <header class="mem-head">
+    <a href="./" class="back">← Back to Pip</a>
+    <h1>What Pip remembers</h1>
+    <p class="note">Facts are what Pip knows about you and uses in every chat. Conversations are summarized after they end, and the last few summaries are used too. Everything is stored in your own Cloudflare account.</p>
+  </header>
+
+  <p id="status" class="status" role="status" hidden></p>
+
+  <section aria-labelledby="factsTitle">
+    <h2 id="factsTitle">Facts <span id="factCount" class="count"></span></h2>
+    <form id="addFact" class="add-row" autocomplete="off">
+      <input id="newFact" type="text" maxlength="200" placeholder="Add a fact, like “Likes Utah football.”" aria-label="New fact">
+      <button type="submit" class="primary">Add</button>
+    </form>
+    <ul id="facts" class="list"></ul>
+    <p id="noFacts" class="empty" hidden>Nothing yet. Tell Pip about yourself and it will remember.</p>
+  </section>
+
+  <section aria-labelledby="convTitle">
+    <h2 id="convTitle">Conversations <span id="convCount" class="count"></span></h2>
+    <ul id="convs" class="list"></ul>
+    <p id="noConvs" class="empty" hidden>No conversations saved yet.</p>
+  </section>
+
+  <section class="danger">
+    <button type="button" id="forgetAll">Forget everything</button>
+    <p class="note">Deletes every fact, conversation and message. This can't be undone.</p>
+  </section>
+</main>
+<script type="module" src="memory.js"></script>
+</body>
+</html>

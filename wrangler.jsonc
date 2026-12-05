@@ -9,6 +9,17 @@
     "binding": "ASSETS"
   },
   "observability": { "enabled": true },
+  // Pip's long-term memory. Schema lives in migrations/:
+  //   npx wrangler d1 migrations apply pip-memory --local    (for npm run dev)
+  //   npx wrangler d1 migrations apply pip-memory --remote   (before npm run deploy)
+  "d1_databases": [
+    {
+      "binding": "DB",
+      "database_name": "pip-memory",
+      "database_id": "05f6938e-9d85-4da4-a6d5-ac4ec1e2faa7",
+      "migrations_dir": "migrations"
+    }
+  ],
   "vars": {
     // Fast and cheap for chat. Switch to "claude-sonnet-5-5" for a smarter, pricier brain.
     "MODEL": "claude-haiku-5-5",

@@ -19,5 +19,13 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - `npm run deploy` — deploy to Cloudflare
 - `npm run tail` — live Worker logs
 
+## Memory and streaming
+- Memory is D1 (binding `DB`, schema in `migrations/`, code in `src/memory.js`). Every memory path must keep working when `env.DB` is absent.
+- Schema changes go in a new numbered migration file; never edit an applied one. Apply with `npx wrangler d1 migrations apply pip-memory --local` / `--remote`.
+- The browser uses `stream: true`; the Worker turns Claude's SSE into NDJSON events (`emotion`, `say`, `done`, `error`). Keep `emotion` before `say` in the `express` schema so the face changes first.
+- Web search (Anthropic's server-side `web_search` tool) is on unless `WEB_SEARCH` is `"off"`. With it on, `tool_choice` is `auto` so Claude can search first; the prompt insists on ending with `express`, and a plain-text answer is used as a fallback. Haiku takes `web_search_20250305`; newer Sonnet/Opus take `web_search_20260209`.
+- `remember` / `forget` never go to the browser (`forBrowser()` strips them).
+- `src/worker.js` must export only functions and objects: workerd treats named exports as entrypoints (a test enforces this).
+
 ## Next up
-M3 voice (see PLAN.md). Browser push-to-talk and speech output are in `public/voice.js`; next is testing on the real device, then streaming replies and swapping in better providers behind the Worker if browser speech falls short. Keep `voice.js`'s `listen` / `say` / `stopSpeaking` API stable so providers can change underneath it.
+See PLAN.md. Voice, streaming and memory are built; next is the remote D1 migration + deploy and living with memory for a few days, then the open M3/M4 items or M5 (camera). Keep `voice.js`'s `listen` / `say` / `createSpeaker` / `stopSpeaking` API stable so speech providers can change underneath it.

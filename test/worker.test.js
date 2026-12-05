@@ -34,7 +34,23 @@ test('chat returns say + emotion from the express tool', async () => {
   assert.equal(calls[0].url, 'https://api.anthropic.com/v1/messages');
   assert.equal(calls[0].headers['x-api-key'], 'test-key');
   assert.equal(calls[0].body.model, 'test-model');
-  assert.deepEqual(calls[0].body.tool_choice, { type: 'tool', name: 'express' });
+  // web search is on by default, so Claude chooses: search first, or answer straight away
+  assert.deepEqual(calls[0].body.tool_choice, { type: 'auto' });
+  assert.deepEqual(calls[0].body.tools.map(t => t.name), ['web_search', 'express']);
+});
+
+test('web search tool version follows the model, and WEB_SEARCH=off forces express', async () => {
+  const calls = mockClaude([{ type: 'tool_use', name: 'express', input: { say: 'Hi', emotion: 'happy' } }]);
+  const req = () => post({ messages: [{ role: 'user', content: 'weather?' }], timezone: 'America/Denver' });
+  await worker.fetch(req(), env({ MODEL: 'claude-haiku-5-5' }));
+  await worker.fetch(req(), env({ MODEL: 'claude-sonnet-5-5' }));
+  await worker.fetch(req(), env({ WEB_SEARCH: 'off' }));
+  assert.equal(calls[0].body.tools[0].type, 'web_search_20250305');
+  assert.equal(calls[0].body.tools[0].user_location.timezone, 'America/Denver');
+  assert.equal(calls[1].body.tools[0].type, 'web_search_20260209');
+  assert.deepEqual(calls[2].body.tools.map(t => t.name), ['express']);
+  assert.deepEqual(calls[2].body.tool_choice, { type: 'tool', name: 'express' });
+  assert.match(calls[2].body.system, /can't look things up/);
 });
 
 test('unknown emotion falls back to neutral', () => {
