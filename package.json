@@ -12,5 +12,9 @@
   },
   "devDependencies": {
     "wrangler": "^4"
+  },
+  "allowScripts": {
+    "workerd@1.20261201.1": true,
+    "esbuild@0.28.2": true
   }
 }
