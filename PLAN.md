@@ -28,11 +28,12 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Guess the mood | both | prompt | ✅ M6 |
 | Wake word "Hey Pip Pip" (on-device) | both | app | 🚧 M7 |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
-| Tic-tac-toe on screen (tap or say a square) | both | app + tool | M11 |
-| YouTube | both, short clips at work | app + tool | M11 |
-| Pip's diary | per profile | prompt | M11 |
-| Weather costumes | both | app | M11 |
-| 20 questions, would-you-rather, story adventures | both | prompt | M11 |
+| Tic-tac-toe on screen (tap or say a square; Pip's moves checked in the browser, beatable on purpose, takes turns going first, score on the sign) | both | app + tool (`game`) | ✅ M11 |
+| YouTube videos and music (Claude finds the link with web search; Pip peeks over the video) | both, short clips at work | app + tool (`video`, `stop_video`) | ✅ M11 |
+| Pip's diary (one funny entry per day, per profile; Diary page; Pip can read its latest) | per profile | app + prompt | ✅ M11 |
+| Weather: rain or snow falls past the face; sunglasses, umbrella or scarf now and then; Pip knows the weather without searching | both | app | ✅ M11 |
+| 20 questions, would-you-rather, story adventures | both | prompt | ✅ M11 |
+| Morning hello (first open of the day, 5am–1pm: weather, a fun fact, today's reminders) | both | app + prompt | ✅ M11 |
 | Photo booth | both | app | M11 (needs M8) |
 | "What am I holding?" | both | tool | M8 |
 | Calendar awareness | work | tool | M9 |
@@ -247,15 +248,19 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - [ ] Risk: micro brackets are rated for light payloads; a phone works if mounted balanced over the tilt axis with gentle movements. Upgrade path: 2× MG996R standard servos on an aluminium MG995/MG996R bracket with a beefier supply (also the route for a tablet)
 - [ ] No PCA9685 servo driver needed for two servos
 
-### M11 — Fun pack
-- [ ] YouTube: "Pip, play some lo-fi" → find a video (YouTube Data API key as a Worker secret, or Pip's web search) → official embedded player; the face shrinks to a corner or peeks over the video and reacts; pause and stop by voice. Some videos block embedding, and iPhones may start muted without a tap. At work, keep it to short clips
-- [ ] Pip's diary: at the end of each day Pip writes a short, funny journal entry from the day's conversation summaries; read it on a `/diary` page; per profile
-- [ ] Weather reactions: sunglasses when sunny, umbrella when raining, scarf and shivering when snowing (weather checked a few times a day and cached); seasonal and holiday costumes
+### M11 — Fun pack ✅ built Dec 6, 2026
+- [x] YouTube: "Pip, play some lo-fi" → Claude finds a YouTube link with web search → embedded player up top (youtube-nocookie) with Pip peeking over the bottom edge; stop by voice ("stop the video") or the × button. Some videos block embedding, and iPhones may need a tap to start with sound. At work, short clips unless asked for background music
+- [x] Pip's diary: one short, funny entry per day per profile, written by Claude from that day's chats when the Diary page is opened (migration `0006`, `src/diary.js`); today's entry is rewritten once there's more to say; Pip can read out its latest entry
+- [x] Weather (Open-Meteo, no key, cached 30 min at the edge, located by Cloudflare): rain or snow falls past the face, a "weather" idle behaviour puts on sunglasses, an umbrella or a scarf (with shivers), and the current weather is in the prompt so Pip doesn't need to search for it
+- [x] Tic-tac-toe on screen (`public/games.js`): tap or say a square ("top left", "center", "7"), rematch or quit by voice; Pip thinks, takes wins, usually blocks, and is beatable; score kept on the sign and per device
+- [x] Game master skills: 20 questions, would-you-rather, short choose-your-own-adventure stories
+- [x] Morning hello: the first time a device opens Pip each day (5am–1pm), Pip greets you with the weather, a fun fact and anything coming up
+- [x] Idle behaviours spaced out: 50–120 s of calm between them, a quiet minute after any interaction, and slower boredom (bored at 4 min, drowsy at 12, asleep at 25)
 - [ ] Growing something: a tiny plant that grows over weeks with daily check-ins; a bird that occasionally lands on Pip's head
-- [ ] Game master: 20 questions, would-you-rather, short choose-your-own-adventure stories with matching faces; trivia with a coworker leaderboard at work
-- [ ] Tic-tac-toe: a board drawn over the face; play by tapping a square or saying it ("top left"); Pip picks its move with a little thinking face, celebrates or sulks, keeps a running score on its sign. Moves checked in the browser so Pip can't cheat or make illegal moves
+- [ ] Seasonal and holiday costumes
+- [ ] Trivia leaderboard for coworkers at work (needs M8 recognition, or names)
 - [ ] Photo booth (needs M8 camera): Pip strikes a pose, snaps a picture with you, adds a caption; opt-in, nothing saved without asking
-- [ ] Morning hello: the first time Pip sees me each day — weather, first meeting (M9), a fun fact
+- [ ] Morning hello when Pip *sees* you (M8) and with your first meeting (M9)
 
 ### Answers and lookups
 - [x] Answers questions like an assistant, not just chat (prompt)

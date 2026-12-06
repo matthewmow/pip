@@ -47,7 +47,9 @@ const POSES = {
 };
 export const POSE_NAMES = Object.keys(POSES);
 const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse', 'sway'];
-export const PROPS = ['glasses', 'book', 'headphones', 'cap', 'partyhat', 'mug'];
+export const PROPS = ['glasses', 'book', 'headphones', 'cap', 'partyhat', 'mug', 'sunglasses', 'umbrella', 'scarf'];
+// Weather falling past the face: face.sky('rain' | 'snow' | null).
+export const SKIES = ['rain', 'snow'];
 export const ICONS = ['fish', 'cloud', 'pizza', 'star', 'music', 'heart', 'sun'];
 
 // Eye colours the owner can choose. Moods with their own colour (sad, grumpy, love) keep it.
@@ -136,6 +138,7 @@ export function createFace(canvas, opts = {}) {
   const propA = Object.fromEntries(PROPS.map(p => [p, 0]));
   let flipT = -1;                                  // book page flip start (ms), -1 = none
   let hand = null;                                 // { kind, t0, dur, tx, ty }
+  let skyKind = null, skyShown = null, skyA = 0;  // falling rain or snow
   let bubble = { icon: null, a: 0, shown: null };  // thought bubble
   let fly = { on: false, a: 0, x: 0, y: 0, t0: 0 };
   let gum = null;                                  // { t0, grow } bubble-gum bubble
@@ -335,6 +338,40 @@ export function createFace(canvas, opts = {}) {
         else { const k = Math.cos(p * Math.PI); page(k); ctx.fillStyle = col; ctx.globalAlpha = propA.book * .35; ctx.fill(); stroke(propA.book * .9, 7); ctx.stroke(); }
       }
     }
+    // sunglasses: dark lenses over both eyes with a bright frame
+    if (propA.sunglasses > .02) {
+      const fw = cur.w + 46, fh = Math.max(70, cur.h * .8);
+      for (const sx of [-1, 1]) {
+        ctx.save(); ctx.shadowBlur = 0;
+        rr(sx * sp - fw / 2, -fh / 2 - 18, fw, fh, 26); ctx.fillStyle = '#05080a'; ctx.globalAlpha = propA.sunglasses * .82; ctx.fill();
+        ctx.restore();
+        stroke(propA.sunglasses * .9, 9); rr(sx * sp - fw / 2, -fh / 2 - 18, fw, fh, 26); ctx.stroke();
+        stroke(propA.sunglasses * .5, 5); ctx.beginPath(); ctx.moveTo(sx * sp - fw / 2 + 18, -fh / 2 - 2); ctx.lineTo(sx * sp - fw / 2 + 40, -fh / 2 - 2); ctx.stroke(); // glint
+      }
+      stroke(propA.sunglasses * .9, 9);
+      ctx.beginPath(); ctx.moveTo(-sp + fw / 2, -30); ctx.quadraticCurveTo(0, -50, sp - fw / 2, -30); ctx.stroke();
+    }
+    // umbrella: a flattened canopy over the top, handle down between the eyes
+    if (propA.umbrella > .02) {
+      const cy = et - 22, rx = 190, ry = 92;
+      ctx.beginPath(); ctx.ellipse(0, cy, rx, ry, 0, Math.PI, 0);
+      for (let i = 4; i >= 0; i--) { const x0 = -rx + i * rx * .4; ctx.quadraticCurveTo(x0 + rx * .2 + (i === 4 ? 0 : 0), cy - 22, x0, cy); }
+      ctx.closePath(); ctx.fillStyle = col; ctx.globalAlpha = propA.umbrella * .3; ctx.fill(); stroke(propA.umbrella * .9, 8); ctx.stroke();
+      stroke(propA.umbrella * .6, 5);
+      for (const x of [-rx * .4, rx * .4]) { ctx.beginPath(); ctx.moveTo(0, cy - ry); ctx.quadraticCurveTo(x * .9, cy - ry * .6, x, cy); ctx.stroke(); }
+      stroke(propA.umbrella * .9, 8);
+      ctx.beginPath(); ctx.moveTo(0, cy - ry - 18); ctx.lineTo(0, cy - ry); ctx.moveTo(0, cy); ctx.lineTo(0, cy + 70); ctx.arc(-16, cy + 70, 16, 0, Math.PI); ctx.stroke();
+    }
+    // scarf: a cosy striped band under the face with a tail
+    if (propA.scarf > .02) {
+      const y = by + 30;
+      ctx.beginPath(); rr(-250, y, 500, 46, 23); ctx.fillStyle = col; ctx.globalAlpha = propA.scarf * .3; ctx.fill(); stroke(propA.scarf * .9, 8); ctx.stroke();
+      ctx.beginPath(); rr(120, y + 20, 56, 120, 14); ctx.globalAlpha = propA.scarf * .3; ctx.fill(); stroke(propA.scarf * .9, 8); ctx.stroke();
+      stroke(propA.scarf * .55, 6);
+      for (const x of [-170, -90, -10, 70]) { ctx.beginPath(); ctx.moveTo(x, y + 8); ctx.lineTo(x + 18, y + 38); ctx.stroke(); }
+      for (const yy of [y + 62, y + 92]) { ctx.beginPath(); ctx.moveTo(126, yy); ctx.lineTo(170, yy); ctx.stroke(); }
+      for (let i = 0; i < 4; i++) { ctx.beginPath(); ctx.moveTo(130 + i * 13, y + 140); ctx.lineTo(130 + i * 13, y + 158); ctx.stroke(); } // fringe
+    }
     // thought bubble above the face, with a little picture
     if (bubble.a > .02 && bubble.shown) {
       const a = bubble.a, bx = 0, byy = -122;
@@ -389,6 +426,7 @@ export function createFace(canvas, opts = {}) {
     }
     ctx.restore();
     if (hand) drawHand(now, col);
+    if (skyA > .02) drawSky(now, col);
   }
   function drawIcon(icon, x, y, a, col, t) {
     stroke(a, 5); ctx.fillStyle = col; ctx.globalAlpha = a;
@@ -402,6 +440,26 @@ export function createFace(canvas, opts = {}) {
     if (icon === 'sun') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.stroke(); for (let i = 0; i < 8; i++) { const a2 = i * Math.PI / 4 + t; ctx.beginPath(); ctx.moveTo(Math.cos(a2) * 14, Math.sin(a2) * 14); ctx.lineTo(Math.cos(a2) * 21, Math.sin(a2) * 21); ctx.stroke(); } }
     ctx.restore();
   }
+  // Rain or snow falling across the whole screen, behind nothing in particular.
+  function drawSky(now, col) {
+    const aH = areaH(), t = now / 1000, snow = skyShown === 'snow', n = snow ? 70 : 90;
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    ctx.shadowColor = col; ctx.shadowBlur = snow ? 6 : 0;
+    ctx.strokeStyle = PROP_INK; ctx.fillStyle = PROP_INK; ctx.lineWidth = 2; ctx.lineCap = 'round';
+    for (let i = 0; i < n; i++) {
+      const h1 = (Math.sin(i * 12.9898) * 43758.5453) % 1, h2 = (Math.sin(i * 78.233) * 12543.21) % 1;
+      const r1 = Math.abs(h1), r2 = Math.abs(h2);
+      const speed = snow ? 40 + r2 * 40 : 420 + r2 * 300, len = snow ? 0 : 14 + r2 * 12;
+      let y = (r1 * (aH + 60) + t * speed) % (aH + 60) - 30;
+      let x = r2 * W + (snow ? Math.sin(t * (.6 + r1) + i) * 22 : -y * .08);
+      ctx.globalAlpha = skyA * (snow ? .55 + r1 * .35 : .28 + r1 * .2);
+      if (snow) { ctx.beginPath(); ctx.arc(x, y, 1.6 + r1 * 2.6, 0, Math.PI * 2); ctx.fill(); }
+      else { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .15, y + len); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+
   // A cartoon mitten that rises from the bottom edge to wave or swat.
   function drawHand(now, col) {
     const p = (now - hand.t0) / hand.dur;
@@ -458,6 +516,8 @@ export function createFace(canvas, opts = {}) {
     if (bubble.icon) bubble.shown = bubble.icon;
     bubble.a += ((bubble.icon ? 1 : 0) - bubble.a) * pk;
     fly.a += ((fly.on ? 1 : 0) - fly.a) * pk;
+    if (skyKind) skyShown = skyKind;
+    skyA += ((skyKind ? 1 : 0) - skyA) * (1 - Math.exp(-dt * 1.5));
     if (sign.text) sign.shown = sign.text;
     sign.a += ((sign.text ? 1 : 0) - sign.a) * pk;
     drop += (dropTgt - drop) * (1 - Math.exp(-dt * 7));
@@ -519,6 +579,7 @@ export function createFace(canvas, opts = {}) {
     holdBlink: on => { holdBlink = !!on; },
     mouthOpen: v => { mouthHold = v === null || v === undefined ? null : Math.max(0, Math.min(1, v)); },
     hide: amount => { dropTgt = Math.max(0, Math.min(1, amount)); },
+    sky: kind => { skyKind = SKIES.includes(kind) ? kind : null; }, // rain or snow falling; not cleared by reset()
     sign: text => { sign.text = text ? String(text).slice(0, 80) : null; }, // banner above the face; not cleared by reset()
     // Put everything a behaviour may have changed back to normal (mood untouched).
     reset: () => {

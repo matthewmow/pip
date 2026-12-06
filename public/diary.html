@@ -1,0 +1,26 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#000000">
+<title>Pip's diary</title>
+<link rel="icon" href="icons/icon-192.png">
+<link rel="stylesheet" href="styles.css">
+</head>
+<body class="page">
+<main class="mem">
+  <header class="mem-head">
+    <a href="./" class="back">← Back to Pip</a>
+    <h1 id="diaryTitle">Pip's diary</h1>
+    <p id="diaryNote" class="note">Every day you chat, Pip writes a short entry about its day. New entries appear when you open this page.</p>
+  </header>
+  <p id="status" class="status" role="status" hidden></p>
+  <section aria-labelledby="diaryTitle">
+    <ul id="entries" class="list diary"></ul>
+    <p id="noEntries" class="empty" hidden>Nothing yet. Chat with Pip today and check back tonight.</p>
+  </section>
+</main>
+<script type="module" src="diary.js"></script>
+</body>
+</html>

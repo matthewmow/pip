@@ -26,13 +26,19 @@ const DREAMS = [['fish', 'fish'], ['pizza', 'pizza'], ['cloud', 'clouds'], ['sta
 function levelFor(idleMin, hour) {
   const night = hour >= 22 || hour < 6;
   if (night) return idleMin < 1 ? 'awake' : idleMin < 3 ? 'drowsy' : 'asleep';
-  return idleMin < 2 ? 'awake' : idleMin < 6 ? 'bored' : idleMin < 12 ? 'drowsy' : 'asleep';
+  return idleMin < 4 ? 'awake' : idleMin < 12 ? 'bored' : idleMin < 25 ? 'drowsy' : 'asleep';
 }
 
-export function createLife(face, { isBusy = () => false, speed = 1, onActivity = () => {} } = {}) {
+// Seconds of calm between idle behaviours, by level. Pip mostly just sits and waits; the little
+// bits are a treat, not a show.
+const GAPS = { awake: [50, 120], bored: [45, 100], drowsy: [40, 80] };
+const FIRST_GAP = 60000; // quiet for a minute after anyone interacts
+
+// weather(): { kind: 'clear'|'cloudy'|'fog'|'rain'|'snow'|'storm', isDay, hot, cold } or null (app.js).
+export function createLife(face, { isBusy = () => false, speed = 1, onActivity = () => {}, weather = () => null } = {}) {
   const s = ms => ms / speed;  // scale idle timings (speed > 1 for testing)
   let token = 0, running = null, runningAct = false, restoreBase = null, lastRun = '', activity = null, lastActivity = null, lastActivityAt = 0;
-  let lastInteract = Date.now(), nextAt = Date.now() + s(25000), level = 'awake', asleep = false;
+  let lastInteract = Date.now(), nextAt = Date.now() + s(FIRST_GAP), level = 'awake', asleep = false;
   const cooldowns = {};
 
   const hour = () => new Date().getHours();
@@ -173,11 +179,34 @@ export function createLife(face, { isBusy = () => false, speed = 1, onActivity =
         f.pose(null); await w(500);
       },
     },
+    // Dressing for the weather outside: sunglasses, an umbrella, a scarf.
+    weather: {
+      levels: ['awake', 'bored'], weight: 5, cooldown: 1500,
+      when: () => !!weatherCostume(),
+      get activity() { return weatherCostume()?.activity; },
+      async run(f, w) {
+        const c = weatherCostume();
+        if (!c) return;
+        f.prop(c.prop); await w(600);
+        f.setBase(c.mood); await w(rand(6000, 9000));
+        if (c.shiver) { f.fx('shiver'); await w(1600); }
+        f.look(rand(-.6, .6), -.4, 1800); await w(rand(4000, 7000));
+      },
+    },
     shiver: {
       levels: ['awake', 'bored'], weight: 0, cooldown: 900, activity: 'shivering',
       async run(f, w) { f.pose('squint'); f.fx('shiver'); await w(1600); f.pose(null); },
     },
   };
+  function weatherCostume() {
+    const wx = weather();
+    if (!wx) return null;
+    if (wx.kind === 'rain' || wx.kind === 'storm') return { prop: 'umbrella', mood: 'curious', activity: 'holding an umbrella because it\'s raining out' };
+    if (wx.kind === 'snow') return { prop: 'scarf', mood: 'happy', shiver: true, activity: 'bundled in a scarf because it\'s snowing out' };
+    if (wx.cold) return { prop: 'scarf', mood: 'neutral', shiver: true, activity: 'wearing a scarf because it\'s cold out' };
+    if (wx.kind === 'clear' && wx.isDay) return { prop: 'sunglasses', mood: 'happy', activity: 'wearing sunglasses because it\'s sunny out' };
+    return null;
+  }
   // The ones Claude may ask for through the express tool's "act" field (keep in sync with ACTS in src/worker.js).
   const ACTS = Object.keys(B).filter(k => B[k].act);
 
@@ -235,9 +264,9 @@ export function createLife(face, { isBusy = () => false, speed = 1, onActivity =
     const idleMin = (Date.now() - lastInteract) / 60000 * speed;
     level = levelFor(idleMin, hour());
     if (level === 'asleep') { if (!asleep) fallAsleep(); return; }
-    if (running || asleep || Date.now() < nextAt || idleMin < 25 / 60) return;
+    if (running || asleep || Date.now() < nextAt) return;
     const name = choose();
-    const gap = { awake: [8, 20], bored: [14, 32], drowsy: [16, 30] }[level] || [10, 20];
+    const gap = GAPS[level] || GAPS.awake;
     nextAt = Date.now() + s(rand(gap[0], gap[1]) * 1000);
     if (name) run(name);
   }, 1000);
@@ -245,7 +274,7 @@ export function createLife(face, { isBusy = () => false, speed = 1, onActivity =
   return {
     // Someone tapped, typed, talked or opened settings. Returns true if Pip was asleep.
     interact() {
-      lastInteract = Date.now(); nextAt = Date.now() + s(25000); level = 'awake';
+      lastInteract = Date.now(); nextAt = Date.now() + s(FIRST_GAP); level = 'awake';
       const was = wake();
       stop();
       return was;

@@ -14,7 +14,9 @@ import {
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
-import { SKILLS, EYE_COLORS, skillsPrompt, randomThrow } from './skills.js';
+import { SKILLS, EYE_COLORS, GAMES, skillsPrompt, randomThrow } from './skills.js';
+import { getWeather, describe as describeWeather } from './weather.js';
+import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
@@ -82,7 +84,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'â€
 // cached by the API (cheaper and faster on every turn after the first); `live` is the per-turn part.
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
-  reminders = null, profile = 'home', rpsThrow = 'rock',
+  reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null,
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -102,6 +104,7 @@ How you talk:
 - Plain conversational text only: no markdown, lists, emoji or stage directions.
 - Your voice takes its expression from your words and punctuation, so let your personality come through: little interjections (ooh, hmm, ha, oh!), exclamation points when you're excited, a playful question back now and then. Keep it natural, not every sentence.
 - Match the person's energy. If they want depth, you can say more.
+- A message in parentheses is a note from the app, not something they said.
 ${work ? `
 At work (these rules beat everything else, including your personality):
 - Whoever is talking may be a coworker rather than your owner, unless they say who they are. Be friendly to everyone.
@@ -122,10 +125,11 @@ ${skillsPrompt(profile, { personalities: Object.keys(PERSONALITIES) })}
 Every reply ends with exactly one call to the "express" tool: that is the only way your words reach ${work ? 'people' : 'your owner'}. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.
 ${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see what your owner chose to share here.' : '') + '\n' : ''}`;
 
-  const live = `It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${activity ? `
+  const live = `It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now (no need to search for the current weather).` : ''}${diary ? `
+Your latest diary entry (${diary.day}), in case they ask about your diary: ${diary.text}` : ''}${activity ? `
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
 
-Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". A message in parentheses is a note from the app, not something they said. Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
+Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
 If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.`;
   return { stable, live };
@@ -154,6 +158,12 @@ const EXPRESS_TOOL = {
       },
       act: { type: 'string', enum: ACTS, description: 'Optional little performance while speaking. Use sparingly.' },
       sign: { type: 'string', description: 'Optional. A few words (up to about 30 characters) to hold up on a sign above your face for a few seconds.' },
+      game: { type: 'string', enum: GAMES, description: 'Optional. Start a game on your screen when they want to play it.' },
+      video: {
+        type: 'object', description: 'Optional. Play a YouTube video on your screen: its youtube.com or youtu.be link from a web search, and a short title.',
+        properties: { url: { type: 'string' }, title: { type: 'string' } }, required: ['url'],
+      },
+      stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
       restyle: {
         type: 'object', description: 'Optional. Change your own eye color and/or personality because someone asked.',
         properties: { color: { type: 'string', enum: EYE_COLORS }, personality: { type: 'string', enum: Object.keys(PERSONALITIES) } },
@@ -195,6 +205,15 @@ export function cleanMessages(input) {
 
 const clamp = v => Math.max(-1, Math.min(1, Number(v) || 0));
 
+// A YouTube video id from a watch, youtu.be, shorts or embed link (or a bare id).
+export function youtubeId(url) {
+  if (typeof url !== 'string') return null;
+  const s = url.trim();
+  if (/^[\w-]{11}$/.test(s)) return s;
+  const m = /(?:youtube\.com\/(?:watch\?(?:.*&)?v=|shorts\/|embed\/|live\/)|youtu\.be\/)([\w-]{11})/.exec(s);
+  return m ? m[1] : null;
+}
+
 // Full reply, including memory fields the browser never needs to see.
 export function parseReply(data) {
   const blocks = Array.isArray(data?.content) ? data.content : [];
@@ -209,6 +228,10 @@ export function parseReply(data) {
   if (ACTS.includes(input.act)) reply.act = input.act;
   if (input.onboarded === true) reply.onboarded = true;
   if (typeof input.sign === 'string' && input.sign.trim()) reply.sign = input.sign.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (GAMES.includes(input.game)) reply.game = input.game;
+  const vid = youtubeId(input.video?.url);
+  if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
+  if (input.stop_video === true) reply.stopVideo = true;
   if (input.restyle && typeof input.restyle === 'object') {
     const r = {};
     if (EYE_COLORS.includes(input.restyle.color)) r.color = input.restyle.color;
@@ -414,11 +437,14 @@ async function chat(request, env, ctx) {
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
   const profile = profileFrom(request);
   const onboarding = body.onboarding === true;
-  let memory = null, reminders = null;
+  let memory = null, reminders = null, diary = null;
+  const weatherP = getWeather(request.cf).catch(() => null); // cached at the edge; runs alongside the database reads
   if (env.DB) {
     try { memory = await loadMemory(env.DB, uid, convId, profile); } catch (err) { console.error('memory load failed:', err); }
     try { reminders = await upcomingForPrompt(env.DB, uid, Date.now(), profile); } catch (err) { console.error('reminders load failed:', err); }
+    try { diary = await latestEntry(env.DB, uid, profile); } catch (err) { console.error('diary load failed:', err); }
   }
+  const weather = await weatherP;
 
   const stream = body.stream === true;
   const model = chooseModel(env, body.brain, who.owner);
@@ -427,7 +453,7 @@ async function chat(request, env, ctx) {
   const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
-    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding, reminders, profile, rpsThrow: randomThrow(),
+    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
   });
   const res = await claudeFetch(env, {
     model,
@@ -599,6 +625,31 @@ async function peopleApi(request, env, path) {
   return json({ error: 'Not found' }, 404);
 }
 
+// ---------- /api/weather and /api/diary ----------
+async function weatherApi(request, env) {
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  return json({ weather: await getWeather(request.cf) });
+}
+
+// GET /api/diary?tz=America/Denver â€” writes up to two missing entries first, then lists them.
+async function diaryApi(request, env) {
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  if (!env.DB) return json({ error: 'The diary needs the D1 database.' }, 503);
+  const profile = profileFrom(request);
+  const tz = (new URL(request.url).searchParams.get('tz') || 'UTC').slice(0, 64);
+  let wrote = 0;
+  if (env.ANTHROPIC_API_KEY) {
+    try {
+      for (const day of (await daysToWrite(env.DB, who.uid, profile, tz)).slice(0, 2)) {
+        if (await writeEntry(env.DB, who.uid, profile, day, tz, toolCaller(env), { name: env.ROBOT_NAME || 'Pip' })) wrote++;
+      }
+    } catch (err) { console.error('diary writing failed:', err); }
+  }
+  return json({ entries: await listDiary(env.DB, who.uid, profile), wrote, profile });
+}
+
 // ---------- /api/tts: Pip's hosted voice ----------
 // POST { text, voice } -> audio/mpeg. 503 when off, 429 over the daily cap: the browser
 // falls back to its own voice in both cases.
@@ -637,6 +688,8 @@ export default {
     if (pathname === '/api/memory' || pathname.startsWith('/api/memory/')) return memoryApi(request, env, ctx, pathname);
     if (pathname === '/api/settings') return settingsApi(request, env);
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
+    if (pathname === '/api/weather') return weatherApi(request, env);
+    if (pathname === '/api/diary') return diaryApi(request, env);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
     if (pathname.startsWith('/api/push/')) return pushApi(request, env, pathname);
     if (pathname === '/api/people' || pathname.startsWith('/api/people/')) return peopleApi(request, env, pathname);
