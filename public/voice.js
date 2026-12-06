@@ -13,12 +13,14 @@ export const canSpeak = !!synth && typeof SpeechSynthesisUtterance !== 'undefine
 // ---------- listening ----------
 // listen({ onInterim(text), onFinal(text), onEnd(), onError(code) }) starts the mic and
 // returns { stop() }. stop() ends listening and delivers whatever was heard via onFinal.
-export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () => {}, onError = () => {}, lang } = {}) {
+// continuous: true for push-to-talk (we stop it on release); false after the wake word, so it
+// stops by itself when the person pauses.
+export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () => {}, onError = () => {}, lang, continuous = true } = {}) {
   if (!canListen) { onError('unsupported'); onEnd(); return { stop() {} }; }
   const rec = new Recognition();
   rec.lang = lang || navigator.language || 'en-US';
   rec.interimResults = true;
-  rec.continuous = true;          // keep going while the button is held; we stop it on release
+  rec.continuous = continuous;
   rec.maxAlternatives = 1;
 
   let finalText = '', interimText = '', done = false;

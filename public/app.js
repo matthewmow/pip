@@ -3,6 +3,7 @@ import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
 import { createReminders, enablePush, disablePush, pushState, pushSupported } from './reminders.js';
+import { createWake, wakeSupported } from './wake.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -452,12 +453,88 @@ function restyle({ color, personality }) {
   if (synced) saveSyncedSettings();
 }
 
+// ---------- wake word: "Hey Pip Pip" ----------
+// Heard on this device (wake.js); nothing is sent anywhere until the phrase is spoken. Off by
+// default and per device. Paused while Pip listens or talks, and in busy or privacy mode.
+const wakeBtn = $('wakeBtn');
+let wakeOn = store.get('rf_wake') === 'on', wakeLock = null;
+const wake = createWake({
+  onWake: () => heardWake(),
+  onBang: () => startle(),
+  onState: () => paintWake(),
+});
+window.wake = wake;
+
+function paintWake() {
+  wakeBtn.hidden = !wakeSupported() || !voice.canListen;
+  wakeBtn.setAttribute('aria-pressed', String(wakeOn));
+  wakeBtn.classList.toggle('live', wakeOn && wake.state === 'listening');
+  wakeBtn.classList.toggle('loading', wake.state === 'loading');
+  wakeBtn.title = !wakeOn ? 'Listen for “Hey Pip Pip” (off)'
+    : { listening: 'Listening for “Hey Pip Pip”', loading: 'Getting my ears ready…', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
+}
+
+function wakeWanted() {
+  return wakeOn && !priv && !dnd && !mic && !busy && !face.speaking && !ringing && !pendingWake &&
+    document.visibilityState === 'visible' && sheet.classList.contains('hidden');
+}
+// Keep the listener in step with what Pip is doing.
+setInterval(() => {
+  if (!wakeOn) return;
+  if (wakeWanted()) { if (wake.state === 'paused') wake.resume().catch(() => {}); }
+  else if (wake.state === 'listening') wake.pause();
+}, 400);
+
+function heardWake() {
+  if (!wakeWanted()) return;
+  face.fx('jolt');
+  showCaption('Yes?');
+  startListening({ auto: true });
+}
+
+// A loud bang nearby: a little startle (on-device, no AI).
+function startle() {
+  if (busy || mic || priv || dnd || face.speaking || ringing) return;
+  touch();
+  face.play([{ name: 'surprised', dur: .7 }, { name: 'curious', dur: 1.2 }]);
+  face.fx('jolt');
+}
+
+// Keep the screen on while listening (a dedicated, plugged-in Pip).
+async function holdScreen(on) {
+  try {
+    if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
+    if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
+  } catch { /* not allowed right now (battery saver, hidden page) */ }
+}
+document.addEventListener('visibilitychange', () => { if (wakeOn && document.visibilityState === 'visible') holdScreen(true); });
+
+async function setWake(on, { quiet = false } = {}) {
+  wakeOn = !!on;
+  store.set('rf_wake', wakeOn ? 'on' : '');
+  paintWake();
+  if (!wakeOn) { wake.stop(); holdScreen(false); if (!quiet) showCaption('Okay, I\'ll only listen when you hold the mic.'); return; }
+  if (!quiet) showCaption('Getting my ears ready…', false, true);
+  try {
+    await wake.start();
+    if (!wakeWanted()) wake.pause();
+    holdScreen(true);
+    if (!quiet) showCaption('Say “Hey Pip Pip” anytime. I listen right here on this device.');
+  } catch (err) {
+    wakeOn = false; store.set('rf_wake', '');
+    paintWake();
+    showCaption(err?.name === 'NotAllowedError' ? 'I need microphone permission to hear “Hey Pip Pip”.' : 'I couldn\'t start listening for my name on this device.', true);
+  }
+}
+wakeBtn.onclick = () => { voice.unlock(); setWake(!wakeOn); };
+
 // ---------- push-to-talk ----------
 // Hold the mic button (or hold the face) to talk; release to send.
 let mic = null; // active listen session
 
-function startListening() {
+function startListening({ auto = false } = {}) {
   if (mic || busy || priv || !voice.canListen) return;
+  wake.pause(); // one microphone at a time
   touch();
   voice.unlock();
   hush();
@@ -467,6 +544,7 @@ function startListening() {
   showCaption('Listening…');
   let heard = false;
   mic = voice.listen({
+    continuous: !auto, // after "Hey Pip Pip", stop when they pause
     onInterim: text => { if (text) showCaption(text); },
     onFinal: text => { heard = true; send(text); },
     onError: code => {
@@ -801,7 +879,9 @@ function maybeFirstRun() {
 // ---------- wake-up ----------
 paintChips(face.current);
 paintModes();
+paintWake();
 settingsReady.then(() => {
+  if (wakeOn) setWake(true, { quiet: true }); // the mic prompt may appear again after a reload
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);
   if (!maybeFirstRun()) face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
