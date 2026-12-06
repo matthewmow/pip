@@ -13,6 +13,7 @@ const RULES = {
   // First-run "getting to know you": 'started' while Pip is asking, 'done' once it knows enough.
   onboarded: v => v === 'started' || v === 'done',
   nudges: v => v === 'on' || v === 'off',
+  sounds: v => v === 'on' || v === 'off', // sound effects (hiccups, sneezes, pops, dance music); on unless 'off'
   // Which Claude model answers: 'quick' (Haiku, the default) or 'smart' (Sonnet).
   brain: v => v === 'quick' || v === 'smart',
 };
@@ -20,7 +21,7 @@ export const SETTING_KEYS = Object.keys(RULES);
 
 // Settings that can differ between home and work. Work values are stored as 'work.<key>'.
 // Until work has its own value it uses home's; a stored '' means "work uses the default".
-export const PROFILE_KEYS = ['personality', 'color', 'voice', 'nudges', 'brain'];
+export const PROFILE_KEYS = ['personality', 'color', 'voice', 'nudges', 'brain', 'sounds'];
 const storedKey = (key, profile) => (profile === 'work' && PROFILE_KEYS.includes(key) ? `work.${key}` : key);
 
 // uid: whose settings ('owner', or an invited person's email). profile: 'home' | 'work'.
