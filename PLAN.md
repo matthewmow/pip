@@ -47,7 +47,7 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
 ### M5 — Personality engine (idle life)
-Pip should feel alive when nobody is talking to it. Suggested order: M5 → M6 → M7 → M8 → M9 → M10.
+Pip should feel alive when nobody is talking to it. Suggested order: M5 → M6 → M7 → M8 → M9. M10 (hardware) is on hold.
 
 Engine:
 - [ ] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
@@ -116,7 +116,9 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - [ ] Source: a published calendar feed (ICS URL) fetched by the Worker is the simplest route; Microsoft Graph needs an app registration, which at work may need IT approval
 - [ ] Only free/busy and titles if needed; no calendar details shown on screen
 
-### M10 — Body (optional)
+### M10 — Body (on hold)
+**On hold (Dec 2026): no hardware for now.** Kept here for reference; revisit after the software milestones.
+
 - [ ] Pan-tilt stand holding the phone; face turns toward the speaker, nods and tilts on emotion changes and behaviours (waves, dances)
 - [ ] Commands go phone → Worker → ESP32 over the internet (WebSocket, likely a Durable Object), not over the local network: campus Wi-Fi isolates devices and its logins are hard for an ESP32, so this works the same at home, at work or on a phone hotspot
 - [ ] Recommended parts (about $40–50, prices from Dec 2026 searches):
@@ -143,7 +145,7 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - Model: Haiku for speed and cost vs Sonnet for depth; maybe Haiku by default and Sonnet when asked something hard
 - Final wake phrase: "Hey Pip Pip" or a fallback, after testing (M7)
 - Calendar source for busy mode: ICS feed vs Microsoft Graph (M9)
-- Micro-servo stand vs the sturdier MG996R build (M10)
+- Micro-servo stand vs the sturdier MG996R build (M10, on hold)
 
 ## Cost notes
 Text chat with Haiku is a fraction of a cent per exchange at these lengths. Voice adds speech provider costs. Camera frames are the expensive part, so they stay on request. The idle engine, wake word, sound reactions, presence detection and face recognition all run on the device and cost nothing per use.

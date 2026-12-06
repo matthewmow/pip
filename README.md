@@ -4,7 +4,7 @@ A glowing robot face for an old phone, tablet or spare screen, with Claude as it
 
 It runs as one Cloudflare Worker: the Worker serves the face (plain HTML, CSS and JS in `public/`) and handles `/api/chat`, which calls the Claude API with the key kept server-side.
 
-**Status:** milestones 1–4 built: face, text brain, voice, and long-term memory. Next: personality engine, home/work modes, wake word, camera, calendar and an optional pan-tilt stand. See [PLAN.md](PLAN.md).
+**Status:** milestones 1–4 built: face, text brain, voice, and long-term memory. Next: personality engine, home/work modes, wake word, camera, and calendar awareness (pan-tilt stand on hold). See [PLAN.md](PLAN.md).
 
 ## Run it locally
 
