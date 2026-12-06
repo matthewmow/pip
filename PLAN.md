@@ -204,7 +204,8 @@ Done when: I can carry the phone between home and work, flip one switch, and get
 - [x] Paused while Pip listens, talks or rings a reminder, in busy and privacy modes, and while settings are open; only one microphone user at a time
 - [x] Keep the screen on (Screen Wake Lock) while it's listening; iOS still pauses the mic when the screen locks or the app is backgrounded, so treat the phone as a dedicated, plugged-in Pip
 - [x] Sound reactions from the same mic stream, no AI: a startle at a loud bang
-- [ ] Test with synthetic voices (Aura speakers) for misses and false wake-ups; tune threshold
+- [x] Tested with synthetic voices: 43 "Hey Pip Pip" clips across 16 Aura speakers caught about 70% (better on lower voices); of 36 other phrases only "Hip hip hooray" and "Hey Pippen" woke it ("Hey Pip" counts as a wake). Tuned: several spellings per phrase (pip/pep/pit), boost 2, threshold 0.2
+- [ ] If it misses too often in real life: a small streaming speech model (sherpa-onnx streaming zipformer, ~20M params) with "Pip" as a hotword, same Action
 - [ ] Try it for real across the desk; tune the phrase or threshold
 - [ ] Perk up at voices; beat detection for dancing
 
