@@ -15,6 +15,12 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - Claude replies through the forced `express` tool so output is always `{ say, emotion, look? }`. New behaviours (memory writes, camera requests) should be new tool fields or tools, not free-text parsing.
 - Replies are spoken aloud: keep the system prompt steering toward short, plain text.
 
+## Updates reach open screens by themselves
+- `/api/health` returns `version` (the deploy's id from the `CF_VERSION_METADATA` binding). Open Pip screens check it every 5 minutes and whenever the app comes back to the front, and reload themselves once Pip is idle (not talking, listening, ringing, typing, or touched in the last 45 s). The conversation carries over through `sessionStorage` (`rf_conv`), and Pip says it got an upgrade.
+- `public/_headers` sets `Cache-Control: no-cache` so a reload always revalidates (unchanged files are cheap 304s).
+- If a new feature has a state that a reload would interrupt (a game in progress, a video playing), add it to `idleEnoughToReload()` in `app.js`.
+- Prompt skills (`src/skills.js`) are live on the very next message after a deploy, with no reload at all.
+
 ## Commands
 - `npm run dev` — local server at http://localhost:8787 (needs `.dev.vars`)
 - `npm test` — Worker tests with Claude mocked

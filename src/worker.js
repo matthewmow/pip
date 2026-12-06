@@ -643,6 +643,7 @@ export default {
     if (pathname === '/api/health') {
       return json({
         ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,
+        version: env.CF_VERSION_METADATA?.id || null, // changes on every deploy; screens reload when it does
         memory: !!env.DB,
         auth: env.POLICY_AUD && env.TEAM_DOMAIN ? 'access' : env.ACCESS_TOKEN ? 'token' : 'open',
         tts: ttsEnabled(env), speakers: AURA_SPEAKERS, defaultSpeaker: DEFAULT_SPEAKER,
