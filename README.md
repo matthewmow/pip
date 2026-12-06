@@ -6,7 +6,7 @@ It runs as one Cloudflare Worker: the Worker serves the face (plain HTML, CSS an
 
 **Live at:** https://pip.saltmarshai.com (also pip.zpkyqv8smn.workers.dev)
 
-**Status:** milestones 1–4 built (face, text brain, voice, long-term memory) plus M4b: Cloudflare Access sign-in, settings synced across devices, and one hosted voice. Next: personality engine, home/work modes, wake word, camera, and calendar awareness (pan-tilt stand on hold). See [PLAN.md](PLAN.md).
+**Status:** built: face, text brain, voice, long-term memory, sign-in with settings synced across devices and one hosted voice, the personality engine, reminders and timers, one Pip per person, and home/work modes with busy and privacy modes and party-trick skills. Next: wake word, then calendar, fun pack and camera (pan-tilt stand on hold). Every ability is a skill: see the Skills table in [PLAN.md](PLAN.md).
 
 ## Run it locally
 

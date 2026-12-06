@@ -4,6 +4,15 @@ import { COLORS } from './face.js';
 const $ = id => document.getElementById(id);
 const token = (() => { try { return localStorage.getItem('rf_token') || ''; } catch { return ''; } })();
 const color = (() => { try { return localStorage.getItem('rf_color') || ''; } catch { return ''; } })();
+const profile = (() => { try { return localStorage.getItem('rf_profile') === 'work' ? 'work' : 'home'; } catch { return 'home'; } })();
+const work = profile === 'work';
+if (work) {
+  document.querySelector('h1').textContent = 'What work Pip remembers';
+  $('modeNote').textContent = 'This device is set to Work, so you only see what work Pip knows: facts marked Work or Both, and work conversations and reminders. Switch to Home in Pip\'s settings to see everything.';
+} else {
+  $('modeNote').textContent = 'Each fact is for Home, Work or Both. Work Pip (on a device set to Work) only sees Work and Both facts.';
+}
+if (work) $('forgetNote').textContent = 'Deletes work facts and work conversations. Facts shared with home stay.';
 if (COLORS[color]) document.documentElement.style.setProperty('--glow', `rgb(${COLORS[color].join(',')})`);
 
 function status(text, isErr = false) {
@@ -14,7 +23,7 @@ function status(text, isErr = false) {
 async function api(method, path, body) {
   const res = await fetch(path, {
     method,
-    headers: { 'content-type': 'application/json', 'x-access-token': token },
+    headers: { 'content-type': 'application/json', 'x-access-token': token, 'x-pip-profile': profile },
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
@@ -52,7 +61,18 @@ function renderFacts(facts) {
     };
     input.addEventListener('keydown', ev => { if (ev.key === 'Enter') { ev.preventDefault(); input.blur(); } if (ev.key === 'Escape') { input.value = f.text; input.blur(); } });
     input.addEventListener('blur', save);
-    li.append(input, iconButton(`Delete fact: ${f.text}`, async () => {
+    // Who can see it: home only, work only, or both. Work can't see (or pick) home-only.
+    const scope = document.createElement('select');
+    scope.className = 'scope';
+    scope.setAttribute('aria-label', `Who knows this: ${f.text}`);
+    scope.innerHTML = (work ? [] : [['home', 'Home']]).concat([['work', 'Work'], ['both', 'Both']])
+      .map(([v, l]) => `<option value="${v}">${l}</option>`).join('');
+    scope.value = f.scope || 'home';
+    scope.onchange = async () => {
+      try { f.scope = (await api('PATCH', `/api/memory/facts/${f.id}`, { scope: scope.value })).scope; status(`Now ${{ home: 'home only', work: 'work only', both: 'shared with home and work' }[f.scope]}.`); }
+      catch (err) { scope.value = f.scope; status(err.message, true); }
+    };
+    li.append(input, scope, iconButton(`Delete fact: ${f.text}`, async () => {
       try { await api('DELETE', `/api/memory/facts/${f.id}`); li.remove(); load(false); status('Forgotten.'); }
       catch (err) { status(err.message, true); }
     }));
@@ -127,7 +147,7 @@ $('addFact').addEventListener('submit', async ev => {
 });
 
 $('forgetAll').onclick = async () => {
-  if (!confirm('Forget everything Pip remembers? This deletes all facts and conversations and can\'t be undone.')) return;
+  if (!confirm(work ? 'Forget everything work Pip remembers? This deletes work facts and work conversations and can\'t be undone.' : 'Forget everything Pip remembers? This deletes all facts and conversations and can\'t be undone.')) return;
   try { await api('DELETE', '/api/memory'); await load(false); status('Pip has forgotten everything.'); }
   catch (err) { status(err.message, true); }
 };

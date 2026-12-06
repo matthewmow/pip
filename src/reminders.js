@@ -5,6 +5,8 @@
 // screen has checked in lately, it sends a push to every subscribed phone. Pushes carry no
 // payload (so no encryption is needed); the service worker fetches /api/push/pending for the text.
 
+import { cleanProfile } from './profiles.js';
+
 const MIN = 60 * 1000, DAY = 24 * 60 * MIN;
 export const ACTIVE_WINDOW_MS = 75 * 1000;   // a screen that checked in this recently will ring it
 const MAX_TEXT = 140;
@@ -84,22 +86,24 @@ Reminders and timers (today is ${localDate(now, tz)} where your owner is):
 const row = r => r && { id: r.id, text: r.text, kind: r.kind, focus: !!r.focus, dueAt: r.due_at, firedAt: r.fired_at, doneAt: r.done_at, createdAt: r.created_at };
 
 // Every storage function takes uid: whose reminders ('owner', or an invited person's email).
-export async function addReminder(db, uid, { text, dueAt, kind = 'reminder', focus = false }, now = Date.now()) {
-  const r = await db.prepare(`INSERT INTO reminders (text, kind, focus, due_at, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)
-    RETURNING id, text, kind, focus, due_at, created_at, fired_at, done_at`).bind(text, kind, focus ? 1 : 0, dueAt, now, uid).first();
+// Reminders belong to the profile they were set in: a work screen never rings a home reminder.
+// (Phone notifications still go to all of a person's devices.)
+export async function addReminder(db, uid, { text, dueAt, kind = 'reminder', focus = false, profile = 'home' }, now = Date.now()) {
+  const r = await db.prepare(`INSERT INTO reminders (text, kind, focus, due_at, created_at, user_id, profile) VALUES (?, ?, ?, ?, ?, ?, ?)
+    RETURNING id, text, kind, focus, due_at, created_at, fired_at, done_at`).bind(text, kind, focus ? 1 : 0, dueAt, now, uid, cleanProfile(profile)).first();
   return row(r);
 }
 
 // Not dismissed, and due in the future or within the last 12 hours.
-export async function listReminders(db, uid, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT * FROM reminders WHERE user_id = ? AND done_at IS NULL AND due_at > ?
-    ORDER BY due_at LIMIT 50`).bind(uid, now - 12 * 60 * MIN).all();
+export async function listReminders(db, uid, now = Date.now(), profile = 'home') {
+  const { results } = await db.prepare(`SELECT * FROM reminders WHERE user_id = ? AND profile = ? AND done_at IS NULL AND due_at > ?
+    ORDER BY due_at LIMIT 50`).bind(uid, cleanProfile(profile), now - 12 * 60 * MIN).all();
   return results.map(row);
 }
 
-export async function upcomingForPrompt(db, uid, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT id, text, due_at FROM reminders WHERE user_id = ? AND done_at IS NULL AND due_at > ?
-    ORDER BY due_at LIMIT 15`).bind(uid, now).all();
+export async function upcomingForPrompt(db, uid, now = Date.now(), profile = 'home') {
+  const { results } = await db.prepare(`SELECT id, text, due_at FROM reminders WHERE user_id = ? AND profile = ? AND done_at IS NULL AND due_at > ?
+    ORDER BY due_at LIMIT 15`).bind(uid, cleanProfile(profile), now).all();
   return results;
 }
 
@@ -123,28 +127,28 @@ export async function deleteReminder(db, uid, id) {
 }
 
 // Act on what Claude asked for in a reply. Returns { reminders: [...created], cancelled: [...ids] }.
-export async function applyRequests(db, uid, req, tz, now = Date.now()) {
+export async function applyRequests(db, uid, req, tz, now = Date.now(), profile = 'home') {
   const created = [];
   if (req.cancel) await cancelReminders(db, uid, req.cancel, now);
   if (req.remind) {
     const dueAt = resolveDue(req.remind, tz, now);
-    if (dueAt) created.push(await addReminder(db, uid, { text: req.remind.text, dueAt }, now));
+    if (dueAt) created.push(await addReminder(db, uid, { text: req.remind.text, dueAt, profile }, now));
   }
   if (req.timer) {
     const dueAt = now + Math.round(req.timer.minutes * MIN);
-    created.push(await addReminder(db, uid, { text: req.timer.label || `${req.timer.minutes} minute timer`, dueAt, kind: 'timer', focus: req.timer.focus }, now));
+    created.push(await addReminder(db, uid, { text: req.timer.label || `${req.timer.minutes} minute timer`, dueAt, kind: 'timer', focus: req.timer.focus, profile }, now));
   }
   return { reminders: created, cancelled: req.cancel || [] };
 }
 
 // ---------- presence ----------
-export async function checkIn(db, uid, device, now = Date.now()) {
+export async function checkIn(db, uid, device, now = Date.now(), profile = 'home') {
   if (!/^[\w-]{6,64}$/.test(device || '')) return;
-  await db.prepare(`INSERT INTO presence (device, last_seen, user_id) VALUES (?, ?, ?)
-    ON CONFLICT(device) DO UPDATE SET last_seen = excluded.last_seen, user_id = excluded.user_id`).bind(device, now, uid).run();
+  await db.prepare(`INSERT INTO presence (device, last_seen, user_id, profile) VALUES (?, ?, ?, ?)
+    ON CONFLICT(device) DO UPDATE SET last_seen = excluded.last_seen, user_id = excluded.user_id, profile = excluded.profile`).bind(device, now, uid, cleanProfile(profile)).run();
 }
-export async function screenActive(db, uid, now = Date.now()) {
-  return !!(await db.prepare('SELECT 1 FROM presence WHERE user_id = ? AND last_seen > ? LIMIT 1').bind(uid, now - ACTIVE_WINDOW_MS).first());
+export async function screenActive(db, uid, now = Date.now(), profile = 'home') {
+  return !!(await db.prepare('SELECT 1 FROM presence WHERE user_id = ? AND profile = ? AND last_seen > ? LIMIT 1').bind(uid, cleanProfile(profile), now - ACTIVE_WINDOW_MS).first());
 }
 
 // ---------- push (VAPID, payload-less) ----------
@@ -205,12 +209,16 @@ export async function pushAll(db, uid, subject) {
 // The cron's job: for each person, due reminders nobody is looking at get pushed (once)
 // to that person's own devices.
 export async function pushDue(db, subject, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT id, user_id FROM reminders WHERE done_at IS NULL AND fired_at IS NULL AND due_at <= ?`).bind(now).all();
-  const byUser = new Map();
-  for (const r of results) byUser.set(r.user_id, [...(byUser.get(r.user_id) || []), r.id]);
+  const { results } = await db.prepare(`SELECT id, user_id, profile FROM reminders WHERE done_at IS NULL AND fired_at IS NULL AND due_at <= ?`).bind(now).all();
+  const groups = new Map(); // one push per person and profile, skipped if a screen in that profile will ring it
+  for (const r of results) {
+    const k = `${r.user_id}\n${cleanProfile(r.profile)}`;
+    groups.set(k, [...(groups.get(k) || []), r.id]);
+  }
   let pushed = 0;
-  for (const [uid, ids] of byUser) {
-    if (await screenActive(db, uid, now)) continue;
+  for (const [k, ids] of groups) {
+    const [uid, profile] = k.split('\n');
+    if (await screenActive(db, uid, now, profile)) continue;
     await db.batch(ids.map(id => db.prepare('UPDATE reminders SET fired_at = ? WHERE id = ?').bind(now, id)));
     pushed += await pushAll(db, uid, subject);
   }

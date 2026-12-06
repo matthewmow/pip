@@ -2,7 +2,7 @@
 // Real signed Access JWTs; D1 is Node's SQLite with every migration.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/worker.js';
 import { resetAuthCache } from '../src/auth.js';
@@ -21,7 +21,7 @@ class Stmt {
 }
 async function makeDB() {
   const db = new DatabaseSync(':memory:');
-  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql', '0004_people.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   return {
     raw: db,
     prepare: sql => new Stmt(db, sql),

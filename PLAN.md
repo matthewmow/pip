@@ -2,6 +2,42 @@
 
 Goal: a charming desk companion with a glowing face, voice and memory, powered by Claude through my own API key, on infrastructure I control (Cloudflare + GitHub).
 
+## Skills
+Every ability Pip has is a **skill**: one thing it can do, where it runs (home, work or both) and how it works (`prompt` = instructions for Claude, `tool` = a field of the express tool, `app` = the browser does it). The live list is `SKILLS` in `src/skills.js`; prompt skills put their instructions in the cached part of the system prompt. New abilities get added there and here.
+
+| Skill | Where | How | Status |
+|---|---|---|---|
+| Chat and answers | both | prompt | ✅ |
+| Web search | both | tool | ✅ |
+| Memory (remember, forget, summaries) | both, scoped per profile | tool | ✅ |
+| Reminders and timers | both, per profile | tool | ✅ |
+| Focus sessions (headphones, countdown) | both | tool | ✅ |
+| Stretch and water nudges | both | app | ✅ |
+| Idle life (bored, naps, reading, dancing, people-watching) | both | app | ✅ |
+| Little performances (wave, dance, wink, eyeroll…) | both | tool | ✅ |
+| Getting to know you | both | prompt | ✅ |
+| Change eye color or personality by asking ("make your eyes pink", "be snarky") | both | tool (`restyle`) | ✅ M6 |
+| Hold up a sign (scores, results, punchlines) | both | tool (`sign`) | ✅ M6 |
+| Busy mode | both | app | ✅ M6 |
+| Privacy mode | both | app | ✅ M6 |
+| Fortune or fun fact of the day | both | prompt | ✅ M6 |
+| Quick trivia (score on the sign) | both | prompt | ✅ M6 |
+| Rock-paper-scissors (Pip's throw picked fairly by the Worker before it sees yours) | both | prompt | ✅ M6 |
+| Over-the-top compliments | both | prompt | ✅ M6 |
+| Guess the mood | both | prompt | ✅ M6 |
+| Wake word "Hey Pip Pip" | both | app | M7 |
+| Sound reactions (startle, dance to the beat) | both | app | M7 |
+| Tic-tac-toe on screen (tap or say a square) | both | app + tool | M11 |
+| YouTube | both, short clips at work | app + tool | M11 |
+| Pip's diary | per profile | prompt | M11 |
+| Weather costumes | both | app | M11 |
+| 20 questions, would-you-rather, story adventures | both | prompt | M11 |
+| Photo booth | both | app | M11 (needs M8) |
+| "What am I holding?" | both | tool | M8 |
+| Calendar awareness | work | tool | M9 |
+
+Ideas for later: let each skill be switched on or off in settings, and show "what can you do?" as a little skills card.
+
 ## Milestones
 
 ### M1 — Face ✅
@@ -129,7 +165,7 @@ Done when: left alone for an afternoon, Pip is entertaining to glance at and nev
 - [x] Nudges (opt-in, silent in busy mode): stand up, drink water; "meeting in 5" once M9 lands
 - [x] View and delete reminders on the `/memory` page (editing: ask Pip)
 - [x] Sign prop from M5: a little sign Pip holds up with short text — reminders, timers, scores, do-not-disturb, jokes
-- [ ] Reminders scoped per profile once M6 lands
+- [x] Reminders scoped per profile (M6)
 - [x] App icon, name and manifest, so Install app / Add to Home Screen gives a proper Pip icon
 - [x] Tests: storage, cron firing and push fallback with mocks
 
@@ -139,20 +175,24 @@ Done when: "Remind me at 3 to send the newsletter" gets a wave, a sign and a spo
 - [x] Each signed-in person gets their own Pip: memory, conversations, settings, voice, getting-to-know-you, reminders and notifications are kept apart by user id (migration `0004`); existing data belongs to the owner
 - [x] The owner (`OWNER_EMAIL`) invites people by email in ⚙ settings and can remove them (removing deletes their Pip's data); anyone else who signs in is told to ask for an invite
 - [x] Daily chat cap for invited people (`MEMBER_DAILY_CHATS`, default 150); the hosted-voice cap is per person
-- [ ] Let invited people through Cloudflare Access (either add each email to the Access policy, or allow any emailed-code sign-in and let Pip's invite list decide)
+- [x] Let invited people through Cloudflare Access: anyone can sign in with an emailed code (One-time PIN, "Anyone (Pip invite list decides)" policy), and Pip's invite list decides who gets in
 - [ ] Invite Ellie
 
-### M6 — Home and work modes
+### M6 — Home and work modes ✅ built Dec 6, 2026
 Pip will live at home for testing and on my work desk as a novelty for me and coworkers (not in student sessions), and may go back and forth.
 
-- [ ] Profile switch in settings: `home` / `work` (manual toggle; auto-detecting location is fussy)
-- [ ] Memory scoped per profile within each person: add a `profile` column next to `user_id`; only the active profile's memories reach the prompt, so work Pip never mentions home life
-- [ ] Per-profile personality, eye colour, voice, idle behaviour set and enrolled faces
-- [ ] Work guardrails in the prompt: office-friendly humour, no home topics, no gossip or office politics even when baited
-- [ ] Busy mode: one tap (or the calendar, M9) puts on headphones, mutes speech and pauses idle sounds; nothing chimes in during calls or meetings
-- [ ] Privacy tap: camera and mic fully off, Pip visibly asleep; easy to reach in both modes
-- [ ] Work party tricks: daily fortune or fun fact, quick trivia, rock-paper-scissors, fake-dramatic compliments, guessing someone's mood
+- [x] Home / Work switch in ⚙ settings, per device (sent to the Worker as the `x-pip-profile` header); a WORK badge shows at the top in work mode
+- [x] Memory scoped per profile (migration `0005`): each fact is Home, Work or Both; home Pip sees everything, work Pip only Work and Both. Facts learned at work are Work, at home Home, first-run answers Both. Conversations, summaries and reminders belong to their profile; a work summary can't see, add to or delete home facts. Change any fact's scope on the memory page
+- [x] Per-profile personality, eye colour, voice, nudges and brain (work starts with home's until changed); speaking and getting-to-know-you are shared
+- [x] Work guardrails in the prompt: coworkers may be talking, office-friendly humour, never home life or anything personal, no gossip, office politics, money, politics or religion even when baited
+- [x] Busy mode: one tap (headphones button) puts the headphones on, mutes speech, stops idle behaviours and nudges; reminders show silently
+- [x] Privacy mode: one tap (eye button) closes Pip's eyes, turns the mic off and locks the chat until tapped again (camera and wake word will respect it too)
+- [x] Work party tricks as skills: fortune or fun fact, trivia with a score sign, fair rock-paper-scissors, dramatic compliments, mood guessing
+- [x] Change eye color or personality by asking Pip
+- [x] Brain setting (owner only): Quick (Haiku) or Smart (Sonnet, about 20× the cost); stable part of the prompt is cached
+- [ ] Mark which of my existing facts work Pip may know (Both) on the memory page
 - [ ] Running bits per person (needs M8 recognition): small shared jokes remembered per coworker ("Back for more trivia?")
+- [ ] Busy mode from the calendar (M9)
 
 Done when: I can carry the phone between home and work, flip one switch, and get the right Pip with the right memories.
 
@@ -204,6 +244,7 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - [ ] Weather reactions: sunglasses when sunny, umbrella when raining, scarf and shivering when snowing (weather checked a few times a day and cached); seasonal and holiday costumes
 - [ ] Growing something: a tiny plant that grows over weeks with daily check-ins; a bird that occasionally lands on Pip's head
 - [ ] Game master: 20 questions, would-you-rather, short choose-your-own-adventure stories with matching faces; trivia with a coworker leaderboard at work
+- [ ] Tic-tac-toe: a board drawn over the face; play by tapping a square or saying it ("top left"); Pip picks its move with a little thinking face, celebrates or sulks, keeps a running score on its sign. Moves checked in the browser so Pip can't cheat or make illegal moves
 - [ ] Photo booth (needs M8 camera): Pip strikes a pose, snaps a picture with you, adds a caption; opt-in, nothing saved without asking
 - [ ] Morning hello: the first time Pip sees me each day — weather, first meeting (M9), a fun fact
 
@@ -218,11 +259,11 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 ## Open decisions
 - Which device it lives on
 - Speech providers (M3)
-- Model: Haiku for speed and cost vs Sonnet for depth; maybe Haiku by default and Sonnet when asked something hard
+- Model: Haiku by default; the Brain setting (M6) switches to Sonnet to compare. Maybe Sonnet only for search-heavy or game turns later
 - Final wake phrase: "Hey Pip Pip" or a fallback, after testing (M7)
 - Calendar source for busy mode: ICS feed vs Microsoft Graph (M9)
 - YouTube search: YouTube Data API vs Pip's web search (M11)
 - Micro-servo stand vs the sturdier MG996R build (M10, on hold)
 
 ## Cost notes
-Text chat with Haiku is a fraction of a cent per exchange at these lengths. Voice adds speech provider costs. Camera frames are the expensive part, so they stay on request. The idle engine, wake word, sound reactions, presence detection and face recognition all run on the device and cost nothing per use.
+Text chat with Haiku 5.5 ($0.10 / $0.50 per million tokens in/out) is about $0.0005 per exchange; Sonnet 5.5 ($2 / $10) about $0.01, less with the prompt cache (Dec 2026 prices). Voice adds speech provider costs. Camera frames are the expensive part, so they stay on request. The idle engine, wake word, sound reactions, presence detection and face recognition all run on the device and cost nothing per use.

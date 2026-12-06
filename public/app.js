@@ -16,7 +16,11 @@ const store = {
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
 // synced key -> local key. Local '' means "default" (absent on the server).
-const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges' };
+const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges', brain: 'rf_brain' };
+// Home or work: chosen per device. The Worker keeps memory, reminders and some settings per profile.
+const profile = () => (store.get('rf_profile') === 'work' ? 'work' : 'home');
+// Busy (headphones, quiet) and privacy (mic off, asleep) are per device too.
+let dnd = store.get('rf_busy') === 'on', priv = store.get('rf_private') === 'on';
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null, owner: true, name: '' };
 let notInvited = false;
@@ -33,7 +37,7 @@ face.setMouthSource(voice.level); // with the hosted voice, the mouth follows th
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || dnd || priv || !$('settings').classList.contains('hidden'),
 });
 window.life = life; // life.perform('dance') from the console
 
@@ -41,6 +45,7 @@ window.life = life; // life.perform('dance') from the console
 // what it was up to, so Claude can mention it ("You woke me up!").
 let heldActivity = null, pendingWake = false;
 function touch() {
+  if (priv) { showCaption('Shh, privacy mode. Tap the eye button up top to wake me.'); return false; }
   const a = life.recentActivity();
   if (a) heldActivity = a;
   if (pendingWake) firstWake();
@@ -91,6 +96,7 @@ async function loadSyncedSettings() {
     if (!res.ok) return;
     const d = await res.json();
     account = { mode: d.user?.mode || account.mode, email: d.user?.email || null, owner: d.user?.owner !== false, name: d.user?.name || '' };
+    if (d.profile && d.profile !== profile()) return; // the mode changed while this was loading
     // Someone else signed in on this browser: start fresh rather than carry over the last person's chat.
     const who = account.email || 'owner';
     if (store.get('rf_user') && store.get('rf_user') !== who) { history = []; store.set('rf_onboarded', ''); }
@@ -146,7 +152,7 @@ function fakeSpeak(text) {
   speakTimer = setTimeout(() => face.speak(false), Math.min(12000, Math.max(1000, words * 300)));
 }
 
-const voiceOn = () => (voice.canSpeak || voice.hostedActive()) && store.get('rf_speak') !== 'off';
+const voiceOn = () => (voice.canSpeak || voice.hostedActive()) && store.get('rf_speak') !== 'off' && !dnd && !priv;
 
 function hush() {
   clearTimeout(speakTimer);
@@ -164,7 +170,7 @@ function settleLater() {
 // Ending one asks the Worker to summarize it into long-term memory.
 const CONVERSATION_IDLE_MS = 10 * 60 * 1000;
 let conversationId = null, lastActivity = 0;
-const authHeaders = () => ({ 'content-type': 'application/json', 'x-access-token': store.get('rf_token') });
+const authHeaders = () => ({ 'content-type': 'application/json', 'x-access-token': store.get('rf_token'), 'x-pip-profile': profile() });
 const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } })();
 
 function endConversation() {
@@ -196,21 +202,21 @@ function maybeRing() {
   if (ringing || busy || mic || pendingWake || !ringQueue.length) return;
   const r = ringQueue.shift();
   ringing = r;
-  life.interact();
+  const quiet = dnd || priv; // busy or private: show it, but don't wave or speak
+  if (!priv) life.interact();
   hush();
   const isTimer = r.kind === 'timer';
   const title = isTimer ? (r.focus ? 'Break time!' : "Time's up!") : r.text;
   const line = isTimer ? (r.focus ? 'Break time! Nice focus session.' : `Time's up! ${r.text}.`) : `Hey! Reminder: ${r.text}.`;
-  focusing = false; face.prop('headphones', false); countdownShown = false;
+  focusing = false; face.prop('headphones', dnd); countdownShown = false;
   face.sign(title);
-  face.set(isTimer ? 'happy' : 'surprised');
-  life.perform(isTimer && r.focus ? 'celebrate' : 'wave');
+  if (!quiet) { face.set(isTimer ? 'happy' : 'surprised'); life.perform(isTimer && r.focus ? 'celebrate' : 'wave'); }
   $('ringText').textContent = isTimer ? `${title} (${r.text})` : `Reminder: ${r.text}`;
   $('ringSnooze').hidden = isTimer;
   ringbar.hidden = false;
   showCaption(line);
   if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
-  else fakeSpeak(line);
+  else if (!quiet) fakeSpeak(line);
   ringTimer = setTimeout(() => closeRing(), 5 * 60 * 1000); // left alone: put the sign away after 5 minutes
 }
 function closeRing() {
@@ -225,24 +231,30 @@ $('ringSnooze').onclick = () => { if (ringing) { reminders.snooze(ringing.id, 10
 
 // Timers count down on the sign; a focus session puts Pip's headphones on and keeps it quiet.
 const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+// A sign Claude holds up ("You 3 · Pip 1") stays up for a few seconds, then the countdown (if any) returns.
+let signUntil = 0;
+function holdSign(text, ms = 8000) { face.sign(text); signUntil = Date.now() + ms; }
 setInterval(() => {
   maybeRing();
+  if (dnd || focusing) face.prop('headphones', true); // keep them on even after a little performance
   if (ringing) return;
+  const holding = Date.now() < signUntil;
+  if (!holding && signUntil) { signUntil = 0; if (!countdownShown) face.sign(null); }
   const t = reminders.list.filter(r => r.kind === 'timer' && !r.firedAt && r.dueAt > reminders.now()).sort((a, b) => a.dueAt - b.dueAt)[0];
   if (t) {
-    face.sign(`${mmss(t.dueAt - reminders.now())} · ${t.text}`);
+    if (!holding) face.sign(`${mmss(t.dueAt - reminders.now())} · ${t.text}`);
     countdownShown = true;
     if (t.focus && !focusing) { focusing = true; life.stop(); face.prop('headphones', true); }
   } else if (countdownShown) {
-    countdownShown = false; face.sign(null);
-    if (focusing) { focusing = false; face.prop('headphones', false); }
+    countdownShown = false; if (!holding) face.sign(null);
+    if (focusing) { focusing = false; face.prop('headphones', dnd); }
   }
 }, 1000);
 
 const NUDGES = ['Quick stretch break? Reach for the ceiling!', 'Hey, how about a sip of water?', 'Stand up and shake it out for a second!',
   'Eyes off the screen for twenty seconds. Look at something far away!', 'Roll those shoulders. You\'ve been at it a while!'];
 setInterval(() => {
-  if (store.get('rf_nudges') !== 'on' || document.visibilityState !== 'visible' || busy || mic || ringing || focusing || pendingWake) return;
+  if (store.get('rf_nudges') !== 'on' || document.visibilityState !== 'visible' || busy || mic || ringing || focusing || pendingWake || dnd || priv) return;
   const d = new Date(), h = d.getHours();
   if (d.getDay() === 0 || d.getDay() === 6 || h < 9 || h >= 18) return;
   if (Date.now() - (Number(store.get('rf_lastnudge')) || 0) < 75 * 60000) return;
@@ -276,7 +288,7 @@ const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good qu
 // emotion arrives, the caption fills in word by word, and each finished sentence is
 // spoken while the rest is still on its way.
 async function send(text) {
-  if (busy || !text.trim()) return;
+  if (busy || priv || !text.trim()) return;
   touch();
   const activity = heldActivity; heldActivity = null;
   busy = true; $('sendBtn').disabled = true;
@@ -306,7 +318,7 @@ async function send(text) {
       headers: authHeaders(),
       body: JSON.stringify({
         stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone,
-        activity, onboarding: store.get('rf_onboarded') === 'started',
+        activity, onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
     if (res.status === 401) {
@@ -350,6 +362,8 @@ async function send(text) {
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
+    if (reply.sign) holdSign(reply.sign);
+    if (reply.restyle) restyle(reply.restyle);
     if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
     if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
     showCaption(reply.say);
@@ -378,12 +392,72 @@ $('chat').addEventListener('submit', ev => {
   send(text);
 });
 
+// ---------- home / work, busy and privacy ----------
+const busyBtn = $('busyBtn'), privBtn = $('privBtn');
+function paintModes() {
+  $('modeBadge').hidden = profile() !== 'work';
+  busyBtn.setAttribute('aria-pressed', String(dnd));
+  privBtn.setAttribute('aria-pressed', String(priv));
+  $('chat').classList.toggle('locked', priv || notInvited);
+  $('msg').placeholder = priv ? 'Privacy mode: tap the eye to wake Pip' : dnd ? 'Busy mode: I\'ll answer quietly' : 'Say something…';
+}
+
+// Switch this device between home and work: a fresh conversation, that profile's settings,
+// memory and reminders. (Busy and privacy carry over.)
+async function setProfile(p) {
+  p = p === 'work' ? 'work' : 'home';
+  if (p === profile()) return;
+  endConversation(); history = []; hush();
+  store.set('rf_profile', p === 'work' ? 'work' : '');
+  paintModes();
+  await loadSyncedSettings();
+  reminders.refresh();
+  if (!sheet.classList.contains('hidden')) fillSheet();
+  if (!priv) {
+    life.interact();
+    face.play([{ name: 'surprised', dur: .4 }, { name: 'happy', dur: 1 }]);
+    showCaption(p === 'work' ? 'Work mode! Home stuff stays at home.' : 'Home mode. Good to be back!');
+  }
+}
+
+function setBusy(on) {
+  dnd = !!on;
+  store.set('rf_busy', dnd ? 'on' : '');
+  if (dnd) { hush(); stopListening(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
+  else { face.prop('headphones', focusing); if (!priv) { life.interact(); face.set('happy'); showCaption('Headphones off. I\'m all ears!'); } }
+  paintModes();
+}
+
+function setPrivate(on) {
+  priv = !!on;
+  store.set('rf_private', priv ? 'on' : '');
+  if (priv) {
+    hush(); stopListening(); clearTimeout(holdTimer);
+    life.sleepNow();
+    showCaption('Privacy mode: mic off, eyes closed.');
+  } else {
+    life.interact();
+    face.play([{ name: 'sleepy', dur: .6 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1 }]);
+    showCaption("I'm back!");
+  }
+  paintModes();
+}
+busyBtn.onclick = () => setBusy(!dnd);
+privBtn.onclick = () => setPrivate(!priv);
+
+// Claude changed Pip's own look because someone asked ("make your eyes pink", "be snarky").
+function restyle({ color, personality }) {
+  if (color && COLORS[color]) { store.set('rf_color', color === 'cyan' ? '' : color); applyColor(color); }
+  if (personality && personas.some(p => p.id === personality)) store.set('rf_persona', personality === defaultPersona ? '' : personality);
+  if (synced) saveSyncedSettings();
+}
+
 // ---------- push-to-talk ----------
 // Hold the mic button (or hold the face) to talk; release to send.
 let mic = null; // active listen session
 
 function startListening() {
-  if (mic || busy || !voice.canListen) return;
+  if (mic || busy || priv || !voice.canListen) return;
   touch();
   voice.unlock();
   hush();
@@ -509,6 +583,15 @@ function closeSettings() {
   sheet.classList.add('hidden');
 }
 
+const profileSeg = $('profileSeg');
+function paintProfileSeg() {
+  for (const b of profileSeg.children) b.setAttribute('aria-checked', String(b.dataset.p === profile()));
+  $('profileNote').textContent = profile() === 'work'
+    ? 'Work Pip only knows what you share with work, keeps it office-friendly, and has its own reminders. Personality, eyes, voice and brain can differ from home.'
+    : 'Home Pip knows everything you\'ve shared, including work. Switch to Work on a desk where coworkers can hear.';
+}
+profileSeg.addEventListener('click', ev => { const b = ev.target.closest('button[data-p]'); if (b) setProfile(b.dataset.p); });
+
 function fillAccount() {
   const access = account.mode === 'access';
   $('tokenFields').hidden = access;
@@ -516,10 +599,13 @@ function fillAccount() {
   $('signedIn').textContent = account.email ? `Signed in as ${account.name ? `${account.name} (${account.email})` : account.email}` : 'Signed in with Cloudflare Access';
   $('peopleFields').hidden = !(access && account.owner && synced);
   if (!$('peopleFields').hidden) loadPeople();
-  $('syncNote').textContent = synced ? 'Personality, eye color, voice and speaking sync to all your devices.' : 'Settings are saved on this device only.';
+  $('syncNote').textContent = synced ? `Personality, eye color, voice and speaking sync to all your devices${profile() === 'work' ? ' set to Work' : ''}.` : 'Settings are saved on this device only.';
+  $('brainFields').hidden = !account.owner;
+  $('brainSel').value = store.get('rf_brain') === 'smart' ? 'smart' : '';
 }
 
-$('settingsBtn').onclick = () => {
+function fillSheet() {
+  paintProfileSeg();
   $('voiceFields').hidden = !voice.canSpeak && !tts.on;
   fillAccount();
   $('token').value = store.get('rf_token');
@@ -529,6 +615,9 @@ $('settingsBtn').onclick = () => {
   pickedColor = face.color; paintSwatches();
   fillPersonas();
   fillVoices();
+}
+$('settingsBtn').onclick = () => {
+  fillSheet();
   sheet.classList.remove('hidden');
   (account.mode === 'access' ? personaSel : $('token')).focus();
 };
@@ -544,6 +633,7 @@ $('settingsForm').addEventListener('submit', async ev => {
   if (v.startsWith('aura:')) store.set('rf_voicemode', v === `aura:${tts.defaultSpeaker}` ? '' : v);
   else if (v.startsWith('device:')) { store.set('rf_voicemode', tts.on ? 'device' : ''); store.set('rf_voice', v.slice(7)); }
   store.set('rf_color', pickedColor === 'cyan' ? '' : pickedColor);
+  if (account.owner) store.set('rf_brain', $('brainSel').value === 'smart' ? 'smart' : '');
   const changedPersona = personaSel.value && personaSel.value !== persona()?.id;
   if (personaSel.value) store.set('rf_persona', personaSel.value === defaultPersona ? '' : personaSel.value);
   configureVoice();
@@ -710,6 +800,9 @@ function maybeFirstRun() {
 
 // ---------- wake-up ----------
 paintChips(face.current);
+paintModes();
 settingsReady.then(() => {
+  if (priv) { life.sleepNow(); return; }
+  if (dnd) face.prop('headphones', true);
   if (!maybeFirstRun()) face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
 });

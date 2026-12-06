@@ -2,10 +2,13 @@
 // migration, so the SQL is exercised for real. Claude is mocked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import worker, { partialString } from '../src/worker.js';
 import { saveTurn, loadMemory, memoryPrompt } from '../src/memory.js';
+
+// The system prompt is sent as [stable (cached), live] text blocks.
+const sysText = body => (Array.isArray(body.system) ? body.system.map(b => b.text).join('\n') : body.system);
 
 // ---------- a minimal D1 lookalike over node:sqlite ----------
 const plain = r => (r ? { ...r } : null);
@@ -19,7 +22,7 @@ class Stmt {
 }
 async function makeDB() {
   const db = new DatabaseSync(':memory:');
-  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql', '0004_people.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   return {
     raw: db,
     prepare: sql => new Stmt(db, sql),
@@ -74,7 +77,7 @@ test('chat puts memory in the system prompt and saves what Claude chose to remem
   const res = await worker.fetch(post('/api/chat', { conversationId: CONV, messages: [{ role: 'user', content: 'Utes fan here, and forget the cat' }] }), env({ DB: db }), c);
   await c.settle();
   assert.deepEqual(await res.json(), { say: 'Go Utes!', emotion: 'happy' }); // memory fields never reach the browser
-  assert.match(calls[0].system, /\[1\] Has a cat named Miso\./);
+  assert.match(sysText(calls[0]), /\[1\] Has a cat named Miso\./);
   const facts = db.raw.prepare('SELECT text FROM facts').all().map(r => r.text);
   assert.deepEqual(facts, ['Likes Utah football.']);
 });
@@ -122,7 +125,7 @@ test('memory API lists, adds, edits and deletes, behind the access token', async
   await call('DELETE', `/api/memory/conversations/${CONV}`);
   await call('DELETE', `/api/memory/facts/${added.id}`);
   list = await (await call('GET', '/api/memory')).json();
-  assert.deepEqual(list, { facts: [], conversations: [] });
+  assert.deepEqual(list, { facts: [], conversations: [], profile: 'home' });
   assert.equal((await call('POST', '/api/memory/facts', { text: '  ' })).status, 400);
 });
 
