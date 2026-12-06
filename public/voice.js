@@ -119,15 +119,17 @@ async function fetchClip(text, voiceName) {
 
 // Play one decoded clip. Calls started() when it begins, done() exactly once when it ends,
 // is stopped, or a safety timeout passes. Returns stop().
-function playClip(buffer, started, done) {
+// rate speeds the clip up (and lifts its pitch a touch, which suits a little robot).
+function playClip(buffer, started, done, rate = 1) {
   const c = audioCtx();
   if (c.state !== 'running') throw new Error('audio locked'); // needs a tap first; caller falls back
   const src = c.createBufferSource();
   src.buffer = buffer;
+  src.playbackRate.value = rate;
   src.connect(analyser);
   let ended = false;
   const finish = () => { if (ended) return; ended = true; playing = Math.max(0, playing - 1); clearTimeout(safety); done(); };
-  const safety = setTimeout(finish, buffer.duration * 1000 + 3000);
+  const safety = setTimeout(finish, buffer.duration / rate * 1000 + 3000);
   src.onended = finish;
   playing++;
   src.start();
@@ -213,6 +215,8 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
   let busy = false, closed = false, finished = false, started = false, stopAudio = null;
   const useHosted = () => engine !== 'device' && hostedActive();
   const hv = () => hostedVoice || hosted?.voice;
+  // The personality's speaking rate also speeds up the hosted voice, kept within a natural range.
+  const hostedRate = Math.min(1.2, Math.max(.9, Number(o.rate) || 1));
 
   const finishAll = () => {
     if (finished) return;
@@ -236,7 +240,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
     if (!item.clip) return browserSay(item.text);
     item.clip.then(buffer => {
       if (finished) return;
-      try { stopAudio = playClip(buffer, begin, next); }
+      try { stopAudio = playClip(buffer, begin, next, hostedRate); }
       catch { browserSay(item.text); }
     }, err => {
       if (finished) return;
@@ -265,7 +269,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
 // Split text that is still arriving into finished sentences. feed() returns the sentences
 // completed so far; flush() returns whatever is left at the end.
 export function sentenceSplitter() {
-  let buf = '';
+  let buf = '', first = true;
   // A sentence ends at . ! ? or … (plus closing quotes/brackets) followed by a space.
   // Short fragments ("Oh!") are joined to the next sentence so speech doesn't stutter.
   const END = /[.!?…]+["')\]]*\s+/g;
@@ -275,9 +279,17 @@ export function sentenceSplitter() {
       const out = [];
       let m, last = 0;
       END.lastIndex = 0;
+      // To start talking sooner, the very first piece may end at a comma, dash or colon
+      // once it's a few words long ("Ooh, good question," then the rest).
+      if (first) {
+        const m1 = /^[^.!?…]{24,}?[,;:—–]\s+/.exec(buf);
+        if (m1 && !END.test(m1[0])) { out.push(m1[0]); last = m1[0].length; first = false; }
+        END.lastIndex = 0;
+      }
+      END.lastIndex = last;
       while ((m = END.exec(buf))) {
         const piece = buf.slice(last, m.index + m[0].length);
-        if (piece.trim().length >= 12) { out.push(piece); last = m.index + m[0].length; }
+        if (piece.trim().length >= 12) { out.push(piece); last = m.index + m[0].length; first = false; }
       }
       buf = buf.slice(last);
       return out;
