@@ -101,6 +101,9 @@ src/worker.js  static files + /api/chat (streaming) + /api/memory + /api/setting
 src/auth.js    Cloudflare Access JWT check (and the ACCESS_TOKEN fallback)
 src/settings.js synced settings and daily usage counters in D1
 src/tts.js     hosted voice: Aura speakers, limits, Workers AI call
+src/reminders.js reminders, timers, presence, payload-less web push (VAPID) and the cron
+public/sw.js   service worker: shows reminder notifications
+public/reminders.js browser side: polling, ringing, notification sign-up
 src/memory.js  D1 reads/writes, memory prompt, conversation summaries
 migrations/    D1 schema
 test/          tests (node:test); memory tests run the real schema on Node's built-in SQLite
@@ -113,6 +116,12 @@ Between conversations Pip has a life of its own (`public/personality.js`): it pe
 The first time Pip runs it starts asleep. Tap to wake it, and it introduces itself and asks a few questions about you, saving the answers to memory. "Get to know me again" in ⚙ settings runs it again.
 
 Try every behaviour from the test tray (☰ → Behaviours). Add `?life=fast` to the URL to run the idle clock ten times faster.
+
+## Reminders and timers
+
+Ask Pip: "remind me at 3 to send the newsletter", "10 minute timer", "focus for 25 minutes". When a reminder comes due, Pip waves, holds up a sign and says it, with Snooze and Done buttons. Timers count down on the sign; a focus session puts Pip's headphones on and ends with a little celebration. See and delete them on the `/memory` page.
+
+If no Pip screen is open, a cron (every minute) sends a push notification instead. Turn notifications on per device in ⚙ settings (on iPhone, add Pip to the Home Screen first and open it from there). Optional "gentle nudges" (stretch, water) come about every 75 minutes on weekdays, 9 to 6.
 
 ## Face API
 

@@ -84,9 +84,34 @@ function renderConvs(convs) {
   }
 }
 
+function renderReminders(list) {
+  const ul = $('rems');
+  ul.replaceChildren();
+  $('noRems').hidden = list.length > 0;
+  $('remCount').textContent = list.length ? `(${list.length})` : '';
+  for (const r of list) {
+    const li = document.createElement('li');
+    li.className = 'conv';
+    const body = document.createElement('div');
+    const meta = document.createElement('div');
+    meta.className = 'meta';
+    meta.textContent = `${r.kind === 'timer' ? (r.focus ? 'Focus timer' : 'Timer') : 'Reminder'} · ${when(r.dueAt)}${r.firedAt ? ' · rang' : ''}`;
+    const text = document.createElement('p');
+    text.className = 'summary';
+    text.textContent = r.text;
+    body.append(meta, text);
+    li.append(body, iconButton(`Delete reminder: ${r.text}`, async () => {
+      try { await api('DELETE', `/api/reminders/${r.id}`); li.remove(); status('Reminder deleted.'); }
+      catch (err) { status(err.message, true); }
+    }));
+    ul.append(li);
+  }
+}
+
 async function load(clearStatus = true) {
   try {
-    const data = await api('GET', '/api/memory');
+    const [data, rems] = await Promise.all([api('GET', '/api/memory'), api('GET', '/api/reminders').catch(() => ({ reminders: [] }))]);
+    renderReminders(rems.reminders || []);
     renderFacts(data.facts);
     renderConvs(data.conversations);
     if (clearStatus) status('');

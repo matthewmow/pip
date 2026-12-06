@@ -9,6 +9,8 @@
     "binding": "ASSETS"
   },
   "observability": { "enabled": true },
+  // Every minute: push due reminders to phones when no Pip screen is open (src/reminders.js).
+  "triggers": { "crons": ["* * * * *"] },
   // Pip's long-term memory. Schema lives in migrations/:
   //   npx wrangler d1 migrations apply pip-memory --local    (for npm run dev)
   //   npx wrangler d1 migrations apply pip-memory --remote   (before npm run deploy)
@@ -30,7 +32,9 @@
     "POLICY_AUD": "f88b9de2e7c90854cf9edef43f123133375963b1ebf6026c7fab749d4f5baa07",
     "TEAM_DOMAIN": "https://saltmarshai.cloudflareaccess.com",
     // Hosted voice: characters per UTC day before falling back to browser voices. "TTS": "off" disables it.
-    "TTS_DAILY_CHARS": "30000"
+    "TTS_DAILY_CHARS": "30000",
+    // Contact the push services see on notifications (a URL or mailto:).
+    "PUSH_SUBJECT": "https://pip.zpkyqv8smn.workers.dev"
   }
   // Secrets (never commit these): ANTHROPIC_API_KEY, ACCESS_TOKEN (optional once Access is on)
   //   npx wrangler secret put ANTHROPIC_API_KEY
