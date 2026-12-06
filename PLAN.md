@@ -15,7 +15,7 @@ Goal: a charming desk companion with a glowing face, voice and memory, powered b
 - [x] Chat box, caption, fake "talking" timed to reply length, thinking face while waiting
 - [x] Access token so strangers can't spend credits
 - [x] Tests with mocked Claude
-- [x] Deploy and set secrets (https://pip.zpkyqv8smn.workers.dev)
+- [x] Deploy and set secrets (https://pip.saltmarshai.com)
 - [ ] Chat with it on the real device
 - [x] Six selectable personalities and eye colors in settings (`PERSONALITIES` in `src/worker.js`)
 - [x] Settle on a name: Pip (decided Dec 6, 2026)

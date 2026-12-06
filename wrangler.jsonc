@@ -3,6 +3,9 @@
   "$schema": "node_modules/wrangler/config-schema.json",
   "name": "pip",
   "main": "src/worker.js",
+  // Friendly address. The workers.dev address keeps working too.
+  "routes": [{ "pattern": "pip.saltmarshai.com", "custom_domain": true }],
+  "workers_dev": true,
   "compatibility_date": "2026-11-01",
   "assets": {
     "directory": "./public",
@@ -34,7 +37,7 @@
     // Hosted voice: characters per UTC day before falling back to browser voices. "TTS": "off" disables it.
     "TTS_DAILY_CHARS": "30000",
     // Contact the push services see on notifications (a URL or mailto:).
-    "PUSH_SUBJECT": "https://pip.zpkyqv8smn.workers.dev"
+    "PUSH_SUBJECT": "https://pip.saltmarshai.com"
   }
   // Secrets (never commit these): ANTHROPIC_API_KEY, ACCESS_TOKEN (optional once Access is on)
   //   npx wrangler secret put ANTHROPIC_API_KEY
