@@ -85,7 +85,7 @@ Try it:
 Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
 ### M5 — Personality engine (idle life)
-Pip should feel alive when nobody is talking to it. Suggested order: M4b → M5 → M6 → M7 → M8 → M9. M10 (hardware) is on hold.
+Pip should feel alive when nobody is talking to it. Suggested order: M4b → M5 → M5b → M6 → M7 → M8 → M9 → M11. M10 (hardware) is on hold.
 
 Engine:
 - [ ] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
@@ -111,6 +111,20 @@ Behaviours:
 - [ ] Games: peekaboo (hides below the screen edge and peeks back), staring contest (blinks first, acts annoyed)
 
 Done when: left alone for an afternoon, Pip is entertaining to glance at and never feels repetitive.
+
+### M5b — Reminders, timers and signs
+- [ ] `remind` field on `express` (text plus due time); new numbered migration with a `reminders` table (id, text, due_at in UTC, created_at, done_at)
+- [ ] Claude resolves "in 20 minutes", "at 3", "tomorrow morning" from the owner's local time already in the prompt, and confirms back ("Got it, 3 pm")
+- [ ] When due on an open screen: Pip waves, holds up a sign with the reminder and says it; snooze or done by voice or tap
+- [ ] Cloudflare Cron Trigger checks for due reminders every minute; if no Pip screen is active (page heartbeat), send a Web Push notification to my phone (iOS supports web push for home-screen web apps; needs VAPID keys, a service worker and a permission prompt)
+- [ ] Timers: "25-minute focus timer" — Pomodoro buddy with headphones on, countdown sign, a little celebration at the break
+- [ ] Nudges (opt-in, silent in busy mode): stand up, drink water; "meeting in 5" once M9 lands
+- [ ] View, edit and delete reminders (a section on `/memory` or a `/reminders` page)
+- [ ] Sign prop from M5: a little sign Pip holds up with short text — reminders, timers, scores, do-not-disturb, jokes
+- [ ] Reminders scoped per profile once M6 lands
+- [ ] Tests: storage, cron firing and push fallback with mocks
+
+Done when: "Remind me at 3 to send the newsletter" gets a wave, a sign and a spoken nudge at 3, or a push notification if no Pip screen is open.
 
 ### M6 — Home and work modes
 Pip will live at home for testing and on my work desk as a novelty for me and coworkers (not in student sessions), and may go back and forth.
@@ -168,6 +182,15 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - [ ] Risk: micro brackets are rated for light payloads; a phone works if mounted balanced over the tilt axis with gentle movements. Upgrade path: 2× MG996R standard servos on an aluminium MG995/MG996R bracket with a beefier supply (also the route for a tablet)
 - [ ] No PCA9685 servo driver needed for two servos
 
+### M11 — Fun pack
+- [ ] YouTube: "Pip, play some lo-fi" → find a video (YouTube Data API key as a Worker secret, or Pip's web search) → official embedded player; the face shrinks to a corner or peeks over the video and reacts; pause and stop by voice. Some videos block embedding, and iPhones may start muted without a tap. At work, keep it to short clips
+- [ ] Pip's diary: at the end of each day Pip writes a short, funny journal entry from the day's conversation summaries; read it on a `/diary` page; per profile
+- [ ] Weather reactions: sunglasses when sunny, umbrella when raining, scarf and shivering when snowing (weather checked a few times a day and cached); seasonal and holiday costumes
+- [ ] Growing something: a tiny plant that grows over weeks with daily check-ins; a bird that occasionally lands on Pip's head
+- [ ] Game master: 20 questions, would-you-rather, short choose-your-own-adventure stories with matching faces; trivia with a coworker leaderboard at work
+- [ ] Photo booth (needs M8 camera): Pip strikes a pose, snaps a picture with you, adds a caption; opt-in, nothing saved without asking
+- [ ] Morning hello: the first time Pip sees me each day — weather, first meeting (M9), a fun fact
+
 ### Answers and lookups
 - [x] Answers questions like an assistant, not just chat (prompt)
 - [x] Web search for live info (weather, scores, odds, news) via Anthropic's server-side tool; location from Cloudflare; Pip says "let me check" while it searches
@@ -183,6 +206,7 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - Model: Haiku for speed and cost vs Sonnet for depth; maybe Haiku by default and Sonnet when asked something hard
 - Final wake phrase: "Hey Pip Pip" or a fallback, after testing (M7)
 - Calendar source for busy mode: ICS feed vs Microsoft Graph (M9)
+- YouTube search: YouTube Data API vs Pip's web search (M11)
 - Micro-servo stand vs the sturdier MG996R build (M10, on hold)
 
 ## Cost notes
