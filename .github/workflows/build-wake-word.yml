@@ -55,6 +55,9 @@ jobs:
       - name: Build WebAssembly
         run: |
           cd /tmp/sherpa-onnx
+          # The demo reserves 512 MB up front, too much for phones; the model needs far less and memory can grow.
+          sed -i 's/-s INITIAL_MEMORY=512MB/-s INITIAL_MEMORY=96MB/' wasm/kws/CMakeLists.txt
+          grep -n INITIAL_MEMORY wasm/kws/CMakeLists.txt
           ./build-wasm-simd-kws.sh
           ls -lh build-wasm-simd-kws/install/bin/wasm
 
