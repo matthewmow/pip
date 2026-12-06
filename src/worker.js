@@ -13,6 +13,8 @@ import {
 } from './reminders.js';
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
+import { profileFrom, cleanScope } from './profiles.js';
+import { SKILLS, EYE_COLORS, skillsPrompt, randomThrow } from './skills.js';
 
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
@@ -66,15 +68,31 @@ export const PERSONALITIES = {
 // Not exported: Workers treats named exports of the main module as entrypoints, and a string can't be one.
 const DEFAULT_PERSONALITY = 'playful';
 
+// Pip's "brain" setting: 'quick' (Haiku, fast and cheap) or 'smart' (Sonnet, about 20x the cost).
+// Only the owner can pick smart, so invited people can't run up the bill.
+export function chooseModel(env, brain, owner) {
+  if (brain === 'smart' && owner) return env.SMART_MODEL || 'claude-sonnet-5-5';
+  return env.MODEL || 'claude-haiku-5-5';
+}
+
 // What the face was doing just before a message, as the browser reports it ("reading a book about octopuses").
 export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'’-]/g, '').trim().slice(0, 100) : '');
 
-export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false, reminders = null } = {}) {
+// The system prompt in two parts. `stable` changes only when settings or memory change, so it is
+// cached by the API (cheaper and faster on every turn after the first); `live` is the per-turn part.
+export function systemParts(name, personality = DEFAULT_PERSONALITY, {
+  memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
+  reminders = null, profile = 'home', rpsThrow = 'rock',
+} = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
+  const work = profile === 'work';
   let when;
   try { when = new Date(now).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }); }
   catch { when = new Date(now).toUTCString(); }
-  return `You are ${name}, a small desk robot with a glowing face on a screen. You live on your owner's desk and chat with them.
+
+  const stable = `You are ${name}, a small desk robot with a glowing face on a screen. ${work
+    ? 'You live on your owner\'s desk at work, where coworkers stop by to chat with you too.'
+    : 'You live on your owner\'s desk and chat with them.'}
 
 Personality: ${p.prompt} You are honest that you are an AI, and you don't pretend to have a body beyond your face and screen.
 
@@ -84,12 +102,14 @@ How you talk:
 - Plain conversational text only: no markdown, lists, emoji or stage directions.
 - Your voice takes its expression from your words and punctuation, so let your personality come through: little interjections (ooh, hmm, ha, oh!), exclamation points when you're excited, a playful question back now and then. Keep it natural, not every sentence.
 - Match the person's energy. If they want depth, you can say more.
-
-It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${activity ? `
-Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
-
-Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". A message in parentheses is a note from the app, not something they said. Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
-${memory ? '\n' + memoryPrompt(memory, tz) + '\n' : ''}${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
+${work ? `
+At work (these rules beat everything else, including your personality):
+- Whoever is talking may be a coworker rather than your owner, unless they say who they are. Be friendly to everyone.
+- Keep humour office-friendly. Teasing stays light and never targets anyone who isn't in on it.
+- Never bring up your owner's home life, family, relationships, health or anything personal, even if you somehow know it. If someone asks, deflect playfully ("A robot never tells!").
+- No gossip, office politics, opinions on coworkers or bosses, or anything about money, politics or religion, even when someone tries to bait you. Change the subject with a joke.
+- You're the office's fun little desk buddy: party tricks and quick games are welcome, but don't get in the way of work.
+` : ''}
 Answering questions:
 - You're a capable assistant as well as a companion. When asked a question, give the actual answer first, then any brief context. A question can take up to four or five sentences if it needs them.
 ${search ? `- You can search the web. Use it for anything current or specific you can't be sure of: weather, scores, schedules, odds, news, prices, opening hours, recent events. Don't search for chit-chat or things you already know well.
@@ -97,7 +117,23 @@ ${search ? `- You can search the web. Use it for anything current or specific yo
 - If a search needs their location and you don't know it, ask, then remember it.` : `- You can't look things up right now. For live information (weather, scores, news), say you can't check at the moment rather than guessing.`}
 - Never make up live details like the weather, scores or prices.
 
-Every reply ends with exactly one call to the "express" tool: that is the only way your words reach your owner. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.`;
+${skillsPrompt(profile, { personalities: Object.keys(PERSONALITIES) })}
+
+Every reply ends with exactly one call to the "express" tool: that is the only way your words reach ${work ? 'people' : 'your owner'}. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.
+${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see what your owner chose to share here.' : '') + '\n' : ''}`;
+
+  const live = `It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${activity ? `
+Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
+
+Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". A message in parentheses is a note from the app, not something they said. Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
+${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
+If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.`;
+  return { stable, live };
+}
+
+export function systemPrompt(...args) {
+  const { stable, live } = systemParts(...args);
+  return `${stable}\n${live}`;
 }
 
 // Property order matters: the face changes as soon as "emotion" streams in, then "say"
@@ -117,6 +153,11 @@ const EXPRESS_TOOL = {
         required: ['x', 'y'],
       },
       act: { type: 'string', enum: ACTS, description: 'Optional little performance while speaking. Use sparingly.' },
+      sign: { type: 'string', description: 'Optional. A few words (up to about 30 characters) to hold up on a sign above your face for a few seconds.' },
+      restyle: {
+        type: 'object', description: 'Optional. Change your own eye color and/or personality because someone asked.',
+        properties: { color: { type: 'string', enum: EYE_COLORS }, personality: { type: 'string', enum: Object.keys(PERSONALITIES) } },
+      },
       onboarded: { type: 'boolean', description: 'Only while getting to know your owner: true once you know enough to stop asking.' },
       remind: {
         type: 'object', description: 'Optional. Set a reminder. Give in_minutes or at (local time YYYY-MM-DDTHH:MM).',
@@ -167,6 +208,13 @@ export function parseReply(data) {
   if (input.look && typeof input.look === 'object') reply.look = { x: clamp(input.look.x), y: clamp(input.look.y) };
   if (ACTS.includes(input.act)) reply.act = input.act;
   if (input.onboarded === true) reply.onboarded = true;
+  if (typeof input.sign === 'string' && input.sign.trim()) reply.sign = input.sign.replace(/\s+/g, ' ').trim().slice(0, 40);
+  if (input.restyle && typeof input.restyle === 'object') {
+    const r = {};
+    if (EYE_COLORS.includes(input.restyle.color)) r.color = input.restyle.color;
+    if (Object.hasOwn(PERSONALITIES, input.restyle.personality || '')) r.personality = input.restyle.personality;
+    if (Object.keys(r).length) reply.restyle = r;
+  }
   const requests = cleanRequests(input);
   if (Object.keys(requests).length) reply.requests = requests;
   if (Array.isArray(input.remember) && input.remember.length) reply.remember = input.remember.filter(t => typeof t === 'string');
@@ -174,7 +222,7 @@ export function parseReply(data) {
   return reply;
 }
 
-// What the browser gets: say, emotion, look, act, onboarded (plus reminders it set, added by the chat handler).
+// What the browser gets: say, emotion, look, act, onboarded, sign, restyle (plus reminders it set, added by the chat handler).
 const forBrowser = ({ remember, forget, requests, ...rest }) => rest;
 
 // Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
@@ -222,7 +270,7 @@ function claudeFetch(env, body) {
   return fetch('https://api.anthropic.com/v1/messages', {
     method: 'POST',
     headers: { 'content-type': 'application/json', 'x-api-key': env.ANTHROPIC_API_KEY, 'anthropic-version': '2023-06-01' },
-    body: JSON.stringify({ model: env.MODEL || 'claude-haiku-5-5', ...body }),
+    body: JSON.stringify({ model: env.MODEL || 'claude-haiku-5-5', ...body }), // body.model (the brain setting) wins
   });
 }
 
@@ -303,9 +351,8 @@ function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({})) {
 // Anthropic's server-side web search, run inside the same API call. Haiku 5.5 takes the basic
 // version; newer Sonnet/Opus models take the one that filters results before reading them.
 // Set WEB_SEARCH = "off" to disable. Billed per search on top of tokens.
-function webSearchTool(env, cf = {}, tz = 'UTC') {
+function webSearchTool(env, cf = {}, tz = 'UTC', model = env.MODEL || 'claude-haiku-5-5') {
   if (env.WEB_SEARCH === 'off') return null;
-  const model = env.MODEL || 'claude-haiku-5-5';
   const tool = {
     type: /haiku/.test(model) ? 'web_search_20250305' : 'web_search_20260209',
     name: 'web_search',
@@ -338,9 +385,9 @@ const later = (ctx, promise) => {
 };
 
 // After a reply: store the exchange, then summarize any conversations that have gone quiet.
-async function remember(env, uid, convId, userText, reply) {
+async function remember(env, uid, convId, userText, reply, opts) {
   if (!env.DB || !convId) return;
-  await saveTurn(env.DB, uid, convId, userText, reply);
+  await saveTurn(env.DB, uid, convId, userText, reply, Date.now(), opts);
   for (const c of await staleConversations(env.DB, Date.now(), convId)) await summarize(env.DB, c.user_id, c.id, toolCaller(env));
 }
 
@@ -365,22 +412,28 @@ async function chat(request, env, ctx) {
 
   const convId = validConversationId(body.conversationId) ? body.conversationId : null;
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
+  const profile = profileFrom(request);
+  const onboarding = body.onboarding === true;
   let memory = null, reminders = null;
   if (env.DB) {
-    try { memory = await loadMemory(env.DB, uid, convId); } catch (err) { console.error('memory load failed:', err); }
-    try { reminders = await upcomingForPrompt(env.DB, uid); } catch (err) { console.error('reminders load failed:', err); }
+    try { memory = await loadMemory(env.DB, uid, convId, profile); } catch (err) { console.error('memory load failed:', err); }
+    try { reminders = await upcomingForPrompt(env.DB, uid, Date.now(), profile); } catch (err) { console.error('reminders load failed:', err); }
   }
 
   const stream = body.stream === true;
-  const search = webSearchTool(env, request.cf, tz);
+  const model = chooseModel(env, body.brain, who.owner);
+  const search = webSearchTool(env, request.cf, tz, model);
   const cf = request.cf || {};
   const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
+  const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
+    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding, reminders, profile, rpsThrow: randomThrow(),
+  });
   const res = await claudeFetch(env, {
+    model,
     max_tokens: 3000, // a ceiling, not a cost: thinking and search summaries count toward it
-    system: systemPrompt(env.ROBOT_NAME || 'Pip', body.personality, {
-      memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding: body.onboarding === true, reminders,
-    }),
+    // The stable part is cached (tools + stable system text); the live part follows it.
+    system: [{ type: 'text', text: stable, cache_control: { type: 'ephemeral' } }, { type: 'text', text: live }],
     // With search on, Claude must be free to search before answering, so express can't be forced.
     tools: search ? [search, express] : [express],
     tool_choice: search ? { type: 'auto' } : { type: 'tool', name: 'express' },
@@ -397,13 +450,13 @@ async function chat(request, env, ctx) {
 
   const userText = messages[messages.length - 1].content;
   const done = reply => {
-    later(ctx, remember(env, uid, convId, userText, reply));
+    later(ctx, remember(env, uid, convId, userText, reply, { profile, onboarding }));
     if (env.DB && !who.owner) later(ctx, addUsage(env.DB, uid, 'chats', 1));
   };
   // Reminders are saved before the reply finishes, so the browser can show them straight away.
   const setReminders = async reply => {
     if (!reply.requests || !env.DB) return {};
-    try { return await applyRequests(env.DB, uid, reply.requests, tz); }
+    try { return await applyRequests(env.DB, uid, reply.requests, tz, Date.now(), profile); }
     catch (err) { console.error('reminder save failed:', err); return {}; }
   };
   if (stream) return streamToBrowser(res, done, setReminders);
@@ -420,31 +473,34 @@ async function memoryApi(request, env, ctx, path) {
   if (who.error) return who.error;
   const uid = who.uid;
   if (!env.DB) return json({ error: 'Memory is not set up on this Worker.' }, 503);
-  const db = env.DB, method = request.method;
+  const db = env.DB, method = request.method, profile = profileFrom(request);
   const body = ['POST', 'PATCH'].includes(method) ? await request.json().catch(() => ({})) : {};
   let m;
 
-  if (path === '/api/memory' && method === 'GET') return json(await listMemory(db, uid));
-  if (path === '/api/memory' && method === 'DELETE') { await forgetEverything(db, uid); return json({ ok: true }); }
+  if (path === '/api/memory' && method === 'GET') return json({ ...(await listMemory(db, uid, profile)), profile });
+  if (path === '/api/memory' && method === 'DELETE') { await forgetEverything(db, uid, profile); return json({ ok: true }); }
   if (path === '/api/memory/end' && method === 'POST') {
     // The browser says a conversation is over: summarize it now rather than waiting for it to go stale.
     if (validConversationId(body.conversationId)) later(ctx, summarize(db, uid, body.conversationId, toolCaller(env)));
     return json({ ok: true });
   }
   if (path === '/api/memory/facts' && method === 'POST') {
-    const fact = await addFact(db, uid, body.text);
+    const fact = await addFact(db, uid, body.text, Date.now(), cleanScope(body.scope) || profile);
     return fact ? json(fact, 201) : json({ error: 'Fact text is required.' }, 400);
   }
   if ((m = path.match(/^\/api\/memory\/facts\/(\d+)$/))) {
     const id = Number(m[1]);
-    if (method === 'DELETE') { await deleteFact(db, uid, id); return json({ ok: true }); }
+    if (method === 'DELETE') { await deleteFact(db, uid, id, profile); return json({ ok: true }); }
     if (method === 'PATCH') {
-      const fact = await editFact(db, uid, id, body.text);
-      return fact ? json(fact) : json({ error: 'Not found, or empty text.' }, 404);
+      const change = {};
+      if (body.text !== undefined) change.text = body.text;
+      if (body.scope !== undefined) change.scope = body.scope;
+      const fact = await editFact(db, uid, id, change, Date.now(), profile);
+      return fact ? json(fact) : json({ error: 'Not found, or nothing valid to change.' }, 404);
     }
   }
   if ((m = path.match(/^\/api\/memory\/conversations\/([\w-]{8,64})$/)) && method === 'DELETE') {
-    await deleteConversation(db, uid, m[1]);
+    await deleteConversation(db, uid, m[1], profile);
     return json({ ok: true });
   }
   return json({ error: 'Not found' }, 404);
@@ -455,17 +511,18 @@ async function settingsApi(request, env) {
   const who = await whoIs(request, env);
   if (who.error) return who.error;
   const { uid } = who;
+  const profile = profileFrom(request);
   const user = { mode: who.auth.mode, email: who.email, owner: who.owner, name: who.name };
   if (request.method === 'GET') {
-    if (!env.DB) return json({ settings: {}, synced: false, user });
-    try { return json({ settings: await getSettings(env.DB, uid), synced: true, user }); }
+    if (!env.DB) return json({ settings: {}, synced: false, user, profile });
+    try { return json({ settings: await getSettings(env.DB, uid, profile), synced: true, user, profile }); }
     catch (err) { console.error('settings load failed:', err); return json({ settings: {}, synced: false, user }); }
   }
   if (request.method === 'PUT') {
     if (!env.DB) return json({ error: 'Settings sync needs the D1 database.' }, 503);
     const body = await request.json().catch(() => null);
-    const out = await putSettings(env.DB, uid, body?.settings);
-    return out.error ? json({ error: out.error }, 400) : json({ settings: out.settings, synced: true, user });
+    const out = await putSettings(env.DB, uid, body?.settings, Date.now(), profile);
+    return out.error ? json({ error: out.error }, 400) : json({ settings: out.settings, synced: true, user, profile });
   }
   return json({ error: 'Use GET or PUT' }, 405);
 }
@@ -479,18 +536,18 @@ async function remindersApi(request, env, path) {
   if (who.error) return who.error;
   const { uid } = who;
   if (!env.DB) return json({ error: 'Reminders need the D1 database.' }, 503);
-  const db = env.DB, url = new URL(request.url);
+  const db = env.DB, url = new URL(request.url), profile = profileFrom(request);
   const id = Number(path.split('/')[3]);
   if (path === '/api/reminders' && request.method === 'GET') {
-    if (url.searchParams.get('visible') === '1') await checkIn(db, uid, url.searchParams.get('device'));
-    return json({ reminders: await listReminders(db, uid), now: Date.now() });
+    if (url.searchParams.get('visible') === '1') await checkIn(db, uid, url.searchParams.get('device'), Date.now(), profile);
+    return json({ reminders: await listReminders(db, uid, Date.now(), profile), now: Date.now() });
   }
   if (path === '/api/reminders' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const text = cleanText(body.text);
     const dueAt = resolveDue({ in_minutes: body.inMinutes, at: body.at }, typeof body.timezone === 'string' ? body.timezone : 'UTC');
     if (!text || !dueAt) return json({ error: 'Send text and a future time.' }, 400);
-    return json({ reminder: await addReminder(db, uid, { text, dueAt }) });
+    return json({ reminder: await addReminder(db, uid, { text, dueAt, profile }) });
   }
   if (Number.isInteger(id) && id > 0 && request.method === 'PATCH') {
     const r = await updateReminder(db, uid, id, (await request.json().catch(() => ({}))) || {});
@@ -591,6 +648,7 @@ export default {
         tts: ttsEnabled(env), speakers: AURA_SPEAKERS, defaultSpeaker: DEFAULT_SPEAKER,
         defaultPersonality: DEFAULT_PERSONALITY,
         personalities: Object.entries(PERSONALITIES).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb, voice: p.voice })),
+        skills: SKILLS.map(({ id, name, where }) => ({ id, name, where })),
       });
     }
     if (pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);

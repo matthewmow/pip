@@ -50,7 +50,7 @@ test('web search tool version follows the model, and WEB_SEARCH=off forces expre
   assert.equal(calls[1].body.tools[0].type, 'web_search_20260209');
   assert.deepEqual(calls[2].body.tools.map(t => t.name), ['express']);
   assert.deepEqual(calls[2].body.tool_choice, { type: 'tool', name: 'express' });
-  assert.match(calls[2].body.system, /can't look things up/);
+  assert.match(sysText(calls[2].body), /can't look things up/);
 });
 
 test('unknown emotion falls back to neutral', () => {
@@ -104,9 +104,9 @@ test('chosen personality shapes the system prompt; unknown ones fall back', asyn
   await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }], personality: 'snarky' }), env());
   await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }], personality: '<script>' }), env());
   await worker.fetch(post({ messages: [{ role: 'user', content: 'hi' }] }), env());
-  assert.ok(calls[0].body.system.includes(PERSONALITIES.snarky.prompt));
-  assert.ok(calls[1].body.system.includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
-  assert.ok(calls[2].body.system.includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
+  assert.ok(sysText(calls[0].body).includes(PERSONALITIES.snarky.prompt));
+  assert.ok(sysText(calls[1].body).includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
+  assert.ok(sysText(calls[2].body).includes(PERSONALITIES[DEFAULT_PERSONALITY].prompt));
 });
 
 test('health lists personalities without their prompt text', async () => {
@@ -131,6 +131,9 @@ test('emotion lists match between worker and face', async () => {
 
 // ---------- M5: acts, activity and getting to know you ----------
 import { ACTS, cleanActivity, systemPrompt as promptFor } from '../src/worker.js';
+
+// The system prompt is sent as [stable (cached), live] text blocks.
+const sysText = body => (Array.isArray(body.system) ? body.system.map(b => b.text).join('\n') : body.system);
 
 test('act and onboarded pass through to the browser; unknown acts are dropped', () => {
   const r = parseReply({ content: [{ type: 'tool_use', name: 'express', input: { say: 'Hi!', emotion: 'happy', act: 'wave', onboarded: true } }] });

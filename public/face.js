@@ -57,6 +57,10 @@ export const COLORS = {
   green: [90, 255, 140],
   purple: [190, 115, 255],
   yellow: [255, 222, 80],
+  orange: [255, 150, 60],
+  pink: [255, 120, 200],
+  red: [255, 85, 85],
+  white: [230, 236, 255],
 };
 
 function targetFor(name, eye) {

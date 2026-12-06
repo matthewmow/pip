@@ -2,7 +2,7 @@
 // the Workers AI binding is a fake that records calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile } from 'node:fs/promises';
+import { readFile, readdir } from 'node:fs/promises';
 import { DatabaseSync } from 'node:sqlite';
 import worker from '../src/worker.js';
 import { addUsage, usageToday } from '../src/settings.js';
@@ -18,7 +18,7 @@ class Stmt {
 }
 async function makeDB() {
   const db = new DatabaseSync(':memory:');
-  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql', '0004_people.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   return {
     prepare: sql => new Stmt(db, sql),
     async batch(stmts) {
@@ -42,7 +42,7 @@ const call = (method, path, body) => new Request('http://local' + path, {
 test('settings round trip: save some, read them back, clear one', async () => {
   const e = env({ DB: await makeDB() });
   let res = await worker.fetch(call('GET', '/api/settings'), e);
-  assert.deepEqual(await res.json(), { settings: {}, synced: true, user: { mode: 'open', email: null, owner: true, name: '' } });
+  assert.deepEqual(await res.json(), { settings: {}, synced: true, user: { mode: 'open', email: null, owner: true, name: '' }, profile: 'home' });
 
   res = await worker.fetch(call('PUT', '/api/settings', { settings: { personality: 'snarky', color: 'purple', speak: 'off', voice: 'aura:orion', junk: 'ignored' } }), e);
   assert.equal(res.status, 200);
@@ -65,7 +65,7 @@ test('bad values are rejected and nothing is written', async () => {
 
 test('without a database, GET still reports who is signed in and PUT says why it cannot save', async () => {
   const res = await worker.fetch(call('GET', '/api/settings'), env());
-  assert.deepEqual(await res.json(), { settings: {}, synced: false, user: { mode: 'open', email: null, owner: true, name: '' } });
+  assert.deepEqual(await res.json(), { settings: {}, synced: false, user: { mode: 'open', email: null, owner: true, name: '' }, profile: 'home' });
   assert.equal((await worker.fetch(call('PUT', '/api/settings', { settings: { color: 'red' } }), env())).status, 503);
 });
 
