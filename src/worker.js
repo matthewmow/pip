@@ -12,6 +12,8 @@ import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cl
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
 export const EMOTIONS = ['neutral', 'happy', 'curious', 'thinking', 'surprised', 'sleepy', 'sad', 'grumpy', 'love'];
+// Little performances Claude can add to a reply. Keep in sync with the behaviours marked act in public/personality.js.
+export const ACTS = ['dance', 'hiccup', 'sneeze', 'wink', 'eyeroll', 'nod', 'shake', 'shrug', 'wave', 'celebrate', 'peekaboo'];
 
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
@@ -59,7 +61,10 @@ export const PERSONALITIES = {
 // Not exported: Workers treats named exports of the main module as entrypoints, and a string can't be one.
 const DEFAULT_PERSONALITY = 'playful';
 
-export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false } = {}) {
+// What the face was doing just before a message, as the browser reports it ("reading a book about octopuses").
+export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'’-]/g, '').trim().slice(0, 100) : '');
+
+export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   let when;
   try { when = new Date(now).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }); }
@@ -74,7 +79,10 @@ How you talk:
 - Plain conversational text only: no markdown, lists, emoji or stage directions.
 - Match the person's energy. If they want depth, you can say more.
 
-It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}
+It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${activity ? `
+Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
+
+Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". A message in parentheses is a note from the app, not something they said. Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${memory ? '\n' + memoryPrompt(memory, tz) + '\n' : ''}
 Answering questions:
 - You're a capable assistant as well as a companion. When asked a question, give the actual answer first, then any brief context. A question can take up to four or five sentences if it needs them.
@@ -83,7 +91,7 @@ ${search ? `- You can search the web. Use it for anything current or specific yo
 - If a search needs their location and you don't know it, ask, then remember it.` : `- You can't look things up right now. For live information (weather, scores, news), say you can't check at the moment rather than guessing.`}
 - Never make up live details like the weather, scores or prices.
 
-Every reply ends with exactly one call to the "express" tool: that is the only way your words reach your owner. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something.`;
+Every reply ends with exactly one call to the "express" tool: that is the only way your words reach your owner. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.`;
 }
 
 // Property order matters: the face changes as soon as "emotion" streams in, then "say"
@@ -102,6 +110,8 @@ const EXPRESS_TOOL = {
         properties: { x: { type: 'number' }, y: { type: 'number' } },
         required: ['x', 'y'],
       },
+      act: { type: 'string', enum: ACTS, description: 'Optional little performance while speaking. Use sparingly.' },
+      onboarded: { type: 'boolean', description: 'Only while getting to know your owner: true once you know enough to stop asking.' },
       remember: { type: 'array', items: { type: 'string' }, description: 'Optional. New lasting facts about the owner to remember, short and third person. Usually omitted.' },
       forget: { type: 'array', items: { type: 'integer' }, description: 'Optional. Ids of remembered facts to delete because the owner asked or they are now wrong.' },
     },
@@ -140,12 +150,14 @@ export function parseReply(data) {
   const emotion = EMOTIONS.includes(input.emotion) ? input.emotion : 'neutral';
   const reply = { say, emotion };
   if (input.look && typeof input.look === 'object') reply.look = { x: clamp(input.look.x), y: clamp(input.look.y) };
+  if (ACTS.includes(input.act)) reply.act = input.act;
+  if (input.onboarded === true) reply.onboarded = true;
   if (Array.isArray(input.remember) && input.remember.length) reply.remember = input.remember.filter(t => typeof t === 'string');
   if (Array.isArray(input.forget) && input.forget.length) reply.forget = input.forget.map(Number).filter(Number.isInteger);
   return reply;
 }
 
-// What the browser gets: say, emotion, look.
+// What the browser gets: say, emotion, look, act, onboarded.
 const forBrowser = ({ remember, forget, ...rest }) => rest;
 
 // Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
@@ -329,7 +341,9 @@ async function chat(request, env, ctx) {
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const res = await claudeFetch(env, {
     max_tokens: 3000, // a ceiling, not a cost: thinking and search summaries count toward it
-    system: systemPrompt(env.ROBOT_NAME || 'Pip', body.personality, { memory, tz, place, search: !!search }),
+    system: systemPrompt(env.ROBOT_NAME || 'Pip', body.personality, {
+      memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding: body.onboarding === true,
+    }),
     // With search on, Claude must be free to search before answering, so express can't be forced.
     tools: search ? [search, express] : [express],
     tool_choice: search ? { type: 'auto' } : { type: 'tool', name: 'express' },

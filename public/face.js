@@ -8,7 +8,7 @@ const BG = '#000';
 
 const DEF = {
   w: 150, h: 170, r: 46, lidL: 0, lidR: 0, lidTilt: 0, bot: 0,
-  scaleL: 1, scaleR: 1, tilt: 0, yOff: 0, heart: 0, bob: 0, pulse: 0,
+  scaleL: 1, scaleR: 1, tilt: 0, yOff: 0, heart: 0, bob: 0, pulse: 0, sway: 0,
   col: [94, 242, 255],
 };
 
@@ -28,7 +28,27 @@ const EXPR = {
 };
 
 export const EMOTIONS = Object.keys(EXPR);
-const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse'];
+
+// Poses: extra face shapes for scripted behaviours (personality.js). Not emotions Claude can
+// pick, so they stay out of EMOTIONS. Shown with face.pose(name), on top of the current mood.
+const POSES = {
+  bored: { lidL: .42, lidR: .42, gaze: [0, .25], yOff: 8 },
+  yawn: { lidL: .62, lidR: .62, h: 182, lidTilt: -.15 },
+  squint: { lidL: .5, lidR: .5, bot: .2 },
+  focused: { lidL: .2, lidR: .2, w: 140, h: 150 },
+  wince: { lidL: .72, lidR: .72, h: 150, lidTilt: .1 },
+  wide: { w: 168, h: 210, r: 84, scaleL: 1.04, scaleR: 1.04 },
+  dance: { bot: .45, bob: 1.6, sway: 1 },
+  eyeroll: { lidL: .38, lidR: .38 },
+  shrug: { tilt: .1, scaleL: 1.08, scaleR: .94, lidR: .12 },
+  cozy: { bot: .35, lidL: .2, lidR: .2 },
+  doze: { lidL: .78, lidR: .78, gaze: [0, .35], yOff: 14, dim: .6, slow: 1 },
+  asleep: { lidL: .93, lidR: .93, gaze: [0, .3], yOff: 16, dim: .5, slow: 1, mark: 'z' },
+};
+export const POSE_NAMES = Object.keys(POSES);
+const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse', 'sway'];
+export const PROPS = ['glasses', 'book', 'headphones', 'cap', 'partyhat', 'mug'];
+export const ICONS = ['fish', 'cloud', 'pizza', 'star', 'music', 'heart', 'sun'];
 
 // Eye colours the owner can choose. Moods with their own colour (sad, grumpy, love) keep it.
 export const COLORS = {
@@ -40,7 +60,7 @@ export const COLORS = {
 };
 
 function targetFor(name, eye) {
-  const e = EXPR[name] || {}, t = {};
+  const e = EXPR[name] || POSES[name] || {}, t = {};
   for (const k of NUM) t[k] = e[k] ?? DEF[k];
   t.col = e.col || (e.dim ? eye.map(v => v * e.dim) : eye);
   return t;
@@ -61,15 +81,20 @@ export function createFace(canvas, opts = {}) {
 
   // expression state
   let eye = COLORS[opts.color] || DEF.col;
-  let base = 'neutral', shown = 'neutral', tgt = targetFor('neutral', eye);
+  let base = 'neutral', shown = 'neutral', poseName = null, tgt = targetFor('neutral', eye);
   const cur = Object.assign(targetFor('neutral', eye), { col: [...eye] });
   let seq = [], seqEnd = 0;
-  const setShown = n => { shown = n; tgt = targetFor(n, eye); };
+  const effective = () => poseName || shown;           // a pose sits on top of the mood
+  const retarget = () => { tgt = targetFor(effective(), eye); };
+  const setShown = n => { shown = n; retarget(); };
   function setColor(name) {
     if (!COLORS[name]) return false;
-    eye = COLORS[name]; tgt = targetFor(shown, eye); // fades over like any expression change
+    eye = COLORS[name]; retarget(); // fades over like any expression change
     return true;
   }
+  function pose(name) { poseName = POSES[name] || EXPR[name] ? name : null; retarget(); }
+  // Change the mood a play() sequence returns to, without cutting the sequence short.
+  function setBase(name) { if (!EXPR[name]) return false; base = name; if (!seq.length && !seqEnd) setShown(name); onChange(name); return true; }
   const play = list => { seq = list.slice(); seqEnd = 1; };
   function updateSeq(now) {
     if (seq.length && now >= seqEnd) { const s = seq.shift(); setShown(s.name); seqEnd = now + s.dur * 1000; }
@@ -84,8 +109,9 @@ export function createFace(canvas, opts = {}) {
   // gaze
   let gx = 0, gy = 0, tgx = 0, tgy = 0, pX = 0, pY = 0, lastPtr = -1e9, nextSacc = 0, follow = true;
   // blink
-  let blinkT = -1, nextBlink = performance.now() + 1800;
+  let blinkT = -1, nextBlink = performance.now() + 1800, holdBlink = false, winkT = -1;
   function blinkAmt(now, slow) {
+    if (holdBlink) { blinkT = -1; nextBlink = now + 400; return 0; }
     if (blinkT < 0) { if (now >= nextBlink) blinkT = now; else return 0; }
     const d = (now - blinkT) / (slow ? 420 : 170);
     if (d >= 1) {
@@ -99,7 +125,19 @@ export function createFace(canvas, opts = {}) {
   // mouth + marks
   let speakOn = false, mouthVis = 0, mouth = 0, mouthTgt = 0, nextMouth = 0, markA = 0, markName = null;
   let mouthSource = null; // () => loudness 0..1 of the voice playing, or null for random chatter
+  let mouthHold = null;    // 0..1 to hold the mouth open (a yawn), null for normal
 
+  // ---------- extras for behaviours: props, hand, thought bubble, fly, effects ----------
+  const propOn = Object.fromEntries(PROPS.map(p => [p, false]));
+  const propA = Object.fromEntries(PROPS.map(p => [p, 0]));
+  let flipT = -1;                                  // book page flip start (ms), -1 = none
+  let hand = null;                                 // { kind, t0, dur, tx, ty }
+  let bubble = { icon: null, a: 0, shown: null };  // thought bubble
+  let fly = { on: false, a: 0, x: 0, y: 0, t0: 0 };
+  let gum = null;                                  // { t0, grow } bubble-gum bubble
+  const fxList = [];                               // { name, t0, dur }
+  let drop = 0, dropTgt = 0;                       // 0 = on screen, 1 = hidden below the edge
+  const PROP_INK = '#eafcff';
   function rr(x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y);
     ctx.arcTo(x + w, y, x + w, y + h, r); ctx.arcTo(x + w, y + h, x, y + h, r);
@@ -147,13 +185,16 @@ export function createFace(canvas, opts = {}) {
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
     const aH = areaH(), s = Math.min(W / 620, aH / 440);
     const breath = Math.sin(t * (slow ? 1.1 : 1.8)) * (slow ? 6 : 3), bob = Math.sin(t * 3.2) * 5 * cur.bob;
+    const fo = fxOffsets(now);
     ctx.setTransform(s * dpr, 0, 0, s * dpr, W / 2 * dpr, aH / 2 * dpr);
-    ctx.rotate(cur.tilt);
-    ctx.translate(gx * 55, gy * 38 + cur.yOff + breath + bob);
+    ctx.translate(0, drop * (aH / s / 2 + 260));
+    ctx.rotate(cur.tilt + Math.sin(t * 4.2) * .13 * cur.sway + fo.rot);
+    ctx.translate(gx * 55 + fo.x, gy * 38 + cur.yOff + breath + bob + fo.y);
     const col = `rgb(${cur.col.map(v => Math.round(v))})`;
     const b = blinkAmt(now, slow), sp = 170 - Math.abs(gx) * 10;
-    drawEye(-sp, cur.scaleL * (1 + gx * .07), cur.lidL, cur.lidTilt, b, col, now);
-    drawEye(sp, cur.scaleR * (1 - gx * .07), cur.lidR, -cur.lidTilt, b, col, now);
+    const wk = winkAmt(now);
+    drawEye(-sp, cur.scaleL * (1 + gx * .07) * fo.squash, cur.lidL, cur.lidTilt, b, col, now);
+    drawEye(sp, cur.scaleR * (1 - gx * .07) * fo.squash, cur.lidR, -cur.lidTilt, Math.max(b, wk), col, now);
     // Mouth sits below the eyes and is sized against them: about 80% of an eye's width
     // when closed, opening to about a third of an eye's height.
     const by = cur.h * .5 + 22, my0 = by + 46;
@@ -178,6 +219,14 @@ export function createFace(canvas, opts = {}) {
           ctx.beginPath(); ctx.arc(mx - 30 + i * 26, my + 10 - i * 12, 7 + i * 2, 0, Math.PI * 2); ctx.fill();
         }
       }
+      if (markName === 'notes') {
+        ctx.textAlign = 'center';
+        for (let i = 0; i < 2; i++) {
+          const p = ((t * .5) + i / 2) % 1; ctx.globalAlpha = markA * Math.sin(p * Math.PI);
+          ctx.font = `700 ${40 + p * 16}px system-ui,sans-serif`;
+          ctx.fillText(i ? '\u266B' : '\u266A', mx - 30 + Math.sin(p * 6) * 14 + i * 30, my + 40 - p * 110);
+        }
+      }
       if (markName === 'z') {
         ctx.textAlign = 'center';
         for (let i = 0; i < 3; i++) {
@@ -187,17 +236,186 @@ export function createFace(canvas, opts = {}) {
       }
     }
     ctx.restore();
+    drawExtras(now, t, sp, by, my0, col);
+  }
+
+  // ---------- extras ----------
+  function winkAmt(now) {
+    if (winkT < 0) return 0;
+    const d = (now - winkT) / 420;
+    if (d >= 1) { winkT = -1; return 0; }
+    return d < .3 ? d / .3 : d < .6 ? 1 : 1 - (d - .6) / .4;
+  }
+  function fxOffsets(now) {
+    const o = { x: 0, y: 0, rot: 0, squash: 1 };
+    for (let i = fxList.length - 1; i >= 0; i--) {
+      const f = fxList[i], p = (now - f.t0) / f.dur;
+      if (p >= 1) { fxList.splice(i, 1); continue; }
+      const decay = 1 - p;
+      if (f.name === 'hiccup') { o.y -= Math.sin(p * Math.PI) * 26; o.squash *= 1 + Math.sin(p * Math.PI) * .06; }
+      if (f.name === 'sneeze') { o.y += p < .25 ? -p * 40 : Math.sin(p * 22) * 14 * decay; o.x += Math.sin(p * 31) * 10 * decay; o.squash *= p < .25 ? 1.05 : 1 - .12 * decay; }
+      if (f.name === 'nod') o.y += Math.sin(p * Math.PI * 4) * 16 * decay;
+      if (f.name === 'shake') o.x += Math.sin(p * Math.PI * 6) * 26 * decay;
+      if (f.name === 'jolt') { o.y -= Math.sin(p * Math.PI) * 34; o.squash *= 1 + Math.sin(p * Math.PI) * .1; }
+      if (f.name === 'shiver') o.x += Math.sin(p * 90) * 4;
+    }
+    return o;
+  }
+  const stroke = (a, w = 9) => { ctx.globalAlpha = a; ctx.strokeStyle = PROP_INK; ctx.lineWidth = w; ctx.lineJoin = 'round'; ctx.lineCap = 'round'; };
+  function drawExtras(now, t, sp, by, my0, col) {
+    ctx.save();
+    ctx.shadowColor = col; ctx.shadowBlur = 14;
+    const et = -cur.h / 2;                         // top of the eyes
+    // headphones: a band over the top and cups at the sides
+    if (propA.headphones > .02) {
+      stroke(propA.headphones * .9, 14);
+      ctx.beginPath(); ctx.arc(0, 94, 294, -2.78, -.36); ctx.stroke();
+      for (const sx of [-1, 1]) {
+        ctx.fillStyle = col; ctx.globalAlpha = propA.headphones * .25; rr(sx * 275 - 23, -60, 46, 100, 20); ctx.fill();
+        stroke(propA.headphones * .9, 9); rr(sx * 275 - 23, -60, 46, 100, 20); ctx.stroke();
+      }
+    }
+    // glasses: frames around both eyes, a bridge and arms
+    if (propA.glasses > .02) {
+      const fw = cur.w + 56, fh = cur.h + 30;
+      stroke(propA.glasses * .9, 9);
+      for (const sx of [-1, 1]) { rr(sx * sp - fw / 2, -fh / 2 - 6, fw, fh, 38); ctx.stroke(); }
+      ctx.beginPath(); ctx.moveTo(-sp + fw / 2, -24); ctx.quadraticCurveTo(0, -52, sp - fw / 2, -24); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(-sp - fw / 2, -30); ctx.lineTo(-sp - fw / 2 - 34, -40);
+      ctx.moveTo(sp + fw / 2, -30); ctx.lineTo(sp + fw / 2 + 34, -40); ctx.stroke();
+    }
+    // sleep cap: a droopy nightcap on the right eye with a pompom
+    if (propA.cap > .02) {
+      const y0 = et - 14 + cur.lidR * cur.h * .6; // sits on the eye: lower when the lids are heavy
+      // droops toward the middle so it never runs off the screen edge
+      ctx.beginPath(); ctx.moveTo(sp + 100, y0); ctx.quadraticCurveTo(sp + 20, y0 - 170, sp - 172, y0 + 44);
+      ctx.quadraticCurveTo(sp - 60, y0 - 70, sp - 100, y0); ctx.closePath();
+      ctx.fillStyle = col; ctx.globalAlpha = propA.cap * .22; ctx.fill(); stroke(propA.cap * .9, 8); ctx.stroke();
+      rr(sp - 108, y0 - 12, 216, 26, 13); ctx.globalAlpha = propA.cap * .3; ctx.fill(); stroke(propA.cap * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(sp - 176, y0 + 50, 18, 0, Math.PI * 2); ctx.globalAlpha = propA.cap * .9; ctx.fillStyle = PROP_INK; ctx.fill();
+    }
+    // party hat: a striped cone on the left eye
+    if (propA.partyhat > .02) {
+      const y0 = et - 10, bx = -sp;
+      ctx.beginPath(); ctx.moveTo(bx - 72, y0); ctx.lineTo(bx - 14, y0 - 160); ctx.lineTo(bx + 72, y0); ctx.closePath();
+      ctx.fillStyle = col; ctx.globalAlpha = propA.partyhat * .3; ctx.fill(); stroke(propA.partyhat * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 52, y0 - 55); ctx.lineTo(bx + 46, y0 - 40); ctx.moveTo(bx - 34, y0 - 108); ctx.lineTo(bx + 20, y0 - 98); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx - 14, y0 - 168, 14, 0, Math.PI * 2); ctx.fillStyle = PROP_INK; ctx.globalAlpha = propA.partyhat; ctx.fill();
+    }
+    // coffee mug with steam, bottom right
+    if (propA.mug > .02) {
+      const x = sp + 30, y = by + 20;
+      ctx.fillStyle = col; ctx.globalAlpha = propA.mug * .25; rr(x, y, 70, 78, 12); ctx.fill();
+      stroke(propA.mug * .9, 8); rr(x, y, 70, 78, 12); ctx.stroke();
+      ctx.beginPath(); ctx.arc(x + 74, y + 38, 18, -Math.PI / 2, Math.PI / 2); ctx.stroke();
+      stroke(propA.mug * .6, 5);
+      for (let i = 0; i < 3; i++) {
+        const sx = x + 16 + i * 19, ph = t * 3 + i;
+        ctx.beginPath(); ctx.moveTo(sx, y - 8);
+        ctx.bezierCurveTo(sx + 10 * Math.sin(ph), y - 26, sx - 10 * Math.sin(ph), y - 40, sx + 4 * Math.sin(ph), y - 56); ctx.stroke();
+      }
+    }
+    // open book where the mouth would be; a page flips over when flipT is set
+    if (propA.book > .02) {
+      const cy = my0 + 10;
+      const page = sx => { ctx.beginPath(); ctx.moveTo(0, cy - 38); ctx.lineTo(sx * 125, cy - 48); ctx.lineTo(sx * 125, cy + 40); ctx.lineTo(0, cy + 48); ctx.closePath(); };
+      for (const sx of [-1, 1]) {
+        page(sx); ctx.fillStyle = col; ctx.globalAlpha = propA.book * .2; ctx.fill(); stroke(propA.book * .9, 7); ctx.stroke();
+        stroke(propA.book * .45, 4);
+        for (let i = 0; i < 4; i++) { const ly = cy - 22 + i * 18; ctx.beginPath(); ctx.moveTo(sx * 18, ly - 2); ctx.lineTo(sx * 105, ly - 6); ctx.stroke(); }
+      }
+      if (flipT >= 0) {
+        const p = (now - flipT) / 700;
+        if (p >= 1) flipT = -1;
+        else { const k = Math.cos(p * Math.PI); page(k); ctx.fillStyle = col; ctx.globalAlpha = propA.book * .35; ctx.fill(); stroke(propA.book * .9, 7); ctx.stroke(); }
+      }
+    }
+    // thought bubble above the face, with a little picture
+    if (bubble.a > .02 && bubble.shown) {
+      const a = bubble.a, bx = 0, byy = -122;
+      ctx.fillStyle = col;
+      for (const [x, y, r] of [[78, -92, 7], [52, -108, 11]]) { ctx.beginPath(); ctx.arc(x, y, r, 0, Math.PI * 2); ctx.globalAlpha = a * .5; ctx.fill(); }
+      // Cloud outline: stroke every puff thickly, then fill them in black so only the outer edge shows.
+      ctx.beginPath();
+      for (const [x, y, r] of [[-34, 4, 30], [0, -12, 36], [36, 2, 30], [-14, 22, 26], [18, 22, 26]]) { ctx.moveTo(bx + x + r, byy + y); ctx.arc(bx + x, byy + y, r, 0, Math.PI * 2); }
+      stroke(a * .8, 12); ctx.stroke();
+      ctx.save(); ctx.shadowBlur = 0; ctx.globalAlpha = 1; ctx.fillStyle = BG; ctx.fill(); ctx.restore();
+      ctx.fillStyle = col; ctx.globalAlpha = a * .22; ctx.fill();
+      drawIcon(bubble.shown, bx, byy + 6, a, col, t);
+    }
+    // a fly buzzing around the face
+    if (fly.a > .02) {
+      ctx.globalAlpha = fly.a; ctx.fillStyle = PROP_INK;
+      ctx.beginPath(); ctx.arc(fly.x, fly.y, 6, 0, Math.PI * 2); ctx.fill();
+      ctx.globalAlpha = fly.a * (.4 + .4 * Math.abs(Math.sin(t * 60)));
+      ctx.beginPath(); ctx.ellipse(fly.x - 6, fly.y - 7, 6, 3.5, -.6, 0, Math.PI * 2); ctx.ellipse(fly.x + 6, fly.y - 7, 6, 3.5, .6, 0, Math.PI * 2); ctx.fill();
+    }
+    // bubble gum: grows from the mouth, then pops
+    if (gum) {
+      const p = (now - gum.t0) / 2600;
+      if (p < .85) {
+        const r = 8 + p / .85 * 62;
+        ctx.globalAlpha = .75; ctx.fillStyle = 'rgb(255,140,200)'; ctx.shadowColor = 'rgb(255,140,200)';
+        ctx.beginPath(); ctx.arc(0, my0, r, 0, Math.PI * 2); ctx.fill();
+        ctx.globalAlpha = .6; ctx.fillStyle = '#fff'; ctx.beginPath(); ctx.arc(-r * .35, my0 - r * .35, r * .15, 0, Math.PI * 2); ctx.fill();
+      } else if (p < 1) {
+        const q = (p - .85) / .15; ctx.globalAlpha = 1 - q; ctx.fillStyle = 'rgb(255,140,200)';
+        for (let i = 0; i < 10; i++) { const a2 = i / 10 * Math.PI * 2; ctx.beginPath(); ctx.arc(Math.cos(a2) * (40 + q * 60), my0 + Math.sin(a2) * (40 + q * 60), 7 * (1 - q), 0, Math.PI * 2); ctx.fill(); }
+      } else gum = null;
+    }
+    ctx.restore();
+    if (hand) drawHand(now, col);
+  }
+  function drawIcon(icon, x, y, a, col, t) {
+    stroke(a, 5); ctx.fillStyle = col; ctx.globalAlpha = a;
+    ctx.save(); ctx.translate(x, y);
+    if (icon === 'fish') { ctx.beginPath(); ctx.ellipse(-4, 0, 20, 12, 0, 0, Math.PI * 2); ctx.moveTo(14, 0); ctx.lineTo(28, -10); ctx.lineTo(28, 10); ctx.closePath(); ctx.stroke(); ctx.beginPath(); ctx.arc(-12, -3, 3, 0, Math.PI * 2); ctx.fill(); }
+    if (icon === 'cloud') { ctx.beginPath(); ctx.arc(-12, 4, 11, Math.PI * .5, Math.PI * 1.5); ctx.arc(0, -4, 14, Math.PI, 0); ctx.arc(13, 4, 11, Math.PI * 1.5, Math.PI * .5); ctx.closePath(); ctx.stroke(); }
+    if (icon === 'pizza') { ctx.beginPath(); ctx.moveTo(-20, -14); ctx.lineTo(20, -14); ctx.lineTo(0, 22); ctx.closePath(); ctx.stroke(); for (const [px, py] of [[-6, -6], [6, -4], [0, 6]]) { ctx.beginPath(); ctx.arc(px, py, 3.5, 0, Math.PI * 2); ctx.fill(); } }
+    if (icon === 'star') { ctx.beginPath(); for (let i = 0; i < 10; i++) { const r = i % 2 ? 9 : 21, a2 = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(Math.cos(a2) * r, Math.sin(a2) * r); } ctx.closePath(); ctx.stroke(); }
+    if (icon === 'music') { ctx.beginPath(); ctx.ellipse(-8, 12, 7, 5, -.4, 0, Math.PI * 2); ctx.fill(); ctx.beginPath(); ctx.moveTo(-2, 11); ctx.lineTo(-2, -16); ctx.quadraticCurveTo(10, -10, 14, -2); ctx.stroke(); }
+    if (icon === 'heart') { heartPath(0, 0, 40, 36); ctx.globalAlpha = a * .9; ctx.fill(); }
+    if (icon === 'sun') { ctx.beginPath(); ctx.arc(0, 0, 9, 0, Math.PI * 2); ctx.stroke(); for (let i = 0; i < 8; i++) { const a2 = i * Math.PI / 4 + t; ctx.beginPath(); ctx.moveTo(Math.cos(a2) * 14, Math.sin(a2) * 14); ctx.lineTo(Math.cos(a2) * 21, Math.sin(a2) * 21); ctx.stroke(); } }
+    ctx.restore();
+  }
+  // A cartoon mitten that rises from the bottom edge to wave or swat.
+  function drawHand(now, col) {
+    const p = (now - hand.t0) / hand.dur;
+    if (p >= 1) { hand = null; return; }
+    const aH = areaH(), s = Math.min(W / 620, aH / 440), bottom = aH / s / 2;
+    const rise = Math.min(1, p / .18, (1 - p) / .18);  // up, hold, down
+    let x = 255, y = bottom + 120 - rise * (bottom - 40), rot = -.2;
+    if (hand.kind === 'wave') rot += Math.sin((now - hand.t0) / 1000 * 13) * .45 * Math.min(1, rise * 2);
+    if (hand.kind === 'swat') {
+      const k = Math.max(0, Math.min(1, (p - .25) / .2)) * (1 - Math.max(0, Math.min(1, (p - .55) / .2)));
+      x += (hand.tx - x) * k; y += (hand.ty - y) * k; rot = -.9 * k - .2;
+    }
+    ctx.save();
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, W / 2 * dpr, aH / 2 * dpr);
+    ctx.translate(x, y); ctx.rotate(rot);
+    ctx.shadowColor = col; ctx.shadowBlur = 14;
+    ctx.fillStyle = col; ctx.globalAlpha = .25;
+    rr(-38, -110, 76, 100, 34); ctx.fill();
+    stroke(.95, 9); rr(-38, -110, 76, 100, 34); ctx.stroke();
+    ctx.beginPath(); ctx.ellipse(-44, -58, 14, 24, -.5, 0, Math.PI * 2); ctx.globalAlpha = .25; ctx.fill(); stroke(.95, 8); ctx.stroke();
+    rr(-30, -14, 60, 26, 10); ctx.stroke();
+    ctx.restore();
   }
 
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
     updateSeq(now);
-    const e = EXPR[shown] || {}, k = 1 - Math.exp(-dt * (e.slow ? 3.5 : 9));
+    const e = EXPR[effective()] || POSES[effective()] || {}, k = 1 - Math.exp(-dt * (e.slow ? 3.5 : 9));
     for (const key of NUM) cur[key] += (tgt[key] - cur[key]) * k;
     for (let i = 0; i < 3; i++) cur.col[i] += (tgt.col[i] - cur.col[i]) * k;
     const t = now / 1000;
-    if (e.gaze) { tgx = e.gaze[0] + Math.sin(t * .7) * .06; tgy = e.gaze[1] + Math.cos(t * .9) * .05; }
+    if (fly.on) {
+      const ft = (now - fly.t0) / 1000;
+      fly.x = 210 * Math.sin(ft * 1.7) + 50 * Math.sin(ft * 6.3); fly.y = -60 + 90 * Math.sin(ft * 2.6) + 30 * Math.cos(ft * 7.1);
+      tgx = Math.max(-1, Math.min(1, fly.x / 230)); tgy = Math.max(-1, Math.min(1, (fly.y + 20) / 140));
+    }
+    else if (e.gaze) { tgx = e.gaze[0] + Math.sin(t * .7) * .06; tgy = e.gaze[1] + Math.cos(t * .9) * .05; }
     else if (now - lastPtr < 2500) { tgx = pX; tgy = pY; }
     else if (now >= nextSacc) {
       if (Math.random() < .35) { tgx = 0; tgy = 0; } else { tgx = (Math.random() * 2 - 1) * .6; tgy = (Math.random() * 2 - 1) * .4; }
@@ -205,11 +423,18 @@ export function createFace(canvas, opts = {}) {
     }
     const gk = 1 - Math.exp(-dt * (e.slow ? 5 : 16)); gx += (tgx - gx) * gk; gy += (tgy - gy) * gk;
     const level = speakOn && mouthSource ? mouthSource() : null;
-    if (level !== null && level !== undefined) mouthTgt = Math.min(1, Math.max(0, level));
+    if (mouthHold !== null) mouthTgt = mouthHold;
+    else if (level !== null && level !== undefined) mouthTgt = Math.min(1, Math.max(0, level));
     else if (speakOn && now >= nextMouth) { mouthTgt = Math.random() < .18 ? 0 : .25 + Math.random() * .75; nextMouth = now + 70 + Math.random() * 90; }
-    if (!speakOn) mouthTgt = 0;
-    mouth += (mouthTgt - mouth) * (1 - Math.exp(-dt * 22));
-    mouthVis += ((speakOn ? 1 : 0) - mouthVis) * (1 - Math.exp(-dt * 8));
+    if (!speakOn && mouthHold === null) mouthTgt = 0;
+    mouth += (mouthTgt - mouth) * (1 - Math.exp(-dt * (mouthHold !== null ? 6 : 22)));
+    mouthVis += ((speakOn || mouthHold !== null ? 1 : 0) - mouthVis) * (1 - Math.exp(-dt * 8));
+    const pk = 1 - Math.exp(-dt * 6);
+    for (const p of PROPS) propA[p] += ((propOn[p] ? 1 : 0) - propA[p]) * pk;
+    if (bubble.icon) bubble.shown = bubble.icon;
+    bubble.a += ((bubble.icon ? 1 : 0) - bubble.a) * pk;
+    fly.a += ((fly.on ? 1 : 0) - fly.a) * pk;
+    drop += (dropTgt - drop) * (1 - Math.exp(-dt * 7));
     if (e.mark) markName = e.mark;
     markA += ((e.mark ? 1 : 0) - markA) * (1 - Math.exp(-dt * 6));
     draw(now);
@@ -224,7 +449,8 @@ export function createFace(canvas, opts = {}) {
     lastPtr = performance.now();
   }
   function poke() {
-    play([{ name: 'surprised', dur: .35 }, { name: base === 'sleepy' ? 'grumpy' : 'happy', dur: 1.4 }]);
+    const grumpy = base === 'sleepy' || poseName === 'asleep' || poseName === 'doze';
+    play([{ name: 'surprised', dur: .35 }, { name: grumpy ? 'grumpy' : 'happy', dur: 1.4 }]);
     nextBlink = performance.now() + 500;
   }
   canvas.addEventListener('pointermove', ev => { if (follow) pointerAt(ev); });
@@ -246,5 +472,33 @@ export function createFace(canvas, opts = {}) {
     setFollow: on => { follow = !!on; },
     setColor,           // setColor('purple'); names in COLORS
     get color() { return Object.keys(COLORS).find(k => COLORS[k] === eye) || 'cyan'; },
+
+    // ---- building blocks for behaviours (see personality.js) ----
+    setBase,                                   // change the mood without cutting a play() short
+    pose,                                      // pose('yawn') on top of the mood; pose(null) clears
+    get posed() { return poseName; },
+    prop: (name, on = true) => { if (name in propOn) propOn[name] = !!on; },   // PROPS
+    clearProps: () => { for (const p of PROPS) propOn[p] = false; },
+    flipPage: () => { flipT = performance.now(); },
+    gesture: (kind, ms) => {                   // 'wave' | 'swat'; returns its length in ms
+      const dur = ms || (kind === 'swat' ? 1300 : 2000);
+      hand = { kind, t0: performance.now(), dur, tx: fly.x, ty: fly.y };
+      return dur;
+    },
+    think: icon => { bubble.icon = ICONS.includes(icon) ? icon : null; }, // thought bubble; null hides
+    fly: on => { if (on && !fly.on) fly.t0 = performance.now(); fly.on = !!on; },
+    gum: () => { gum = { t0: performance.now() }; return 2600; },
+    fx: (name, ms) => { fxList.push({ name, t0: performance.now(), dur: ms || { hiccup: 260, sneeze: 900, nod: 900, shake: 900, jolt: 380, shiver: 1500 }[name] || 600 }); },
+    wink: () => { winkT = performance.now(); },
+    holdBlink: on => { holdBlink = !!on; },
+    mouthOpen: v => { mouthHold = v === null || v === undefined ? null : Math.max(0, Math.min(1, v)); },
+    hide: amount => { dropTgt = Math.max(0, Math.min(1, amount)); },
+    // Put everything a behaviour may have changed back to normal (mood untouched).
+    reset: () => {
+      poseName = null; retarget();
+      for (const p of PROPS) propOn[p] = false;
+      bubble.icon = null; fly.on = false; gum = null; hand = null; flipT = -1;
+      holdBlink = false; mouthHold = null; dropTgt = 0; fxList.length = 0;
+    },
   };
 }

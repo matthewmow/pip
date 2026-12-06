@@ -128,3 +128,39 @@ test('emotion lists match between worker and face', async () => {
   const faceNames = [...block.matchAll(/^\s{2}(\w+):/gm)].map(m => m[1]).filter(n => n !== 'listening');
   assert.deepEqual(faceNames, EMOTIONS);
 });
+
+// ---------- M5: acts, activity and getting to know you ----------
+import { ACTS, cleanActivity, systemPrompt as promptFor } from '../src/worker.js';
+
+test('act and onboarded pass through to the browser; unknown acts are dropped', () => {
+  const r = parseReply({ content: [{ type: 'tool_use', name: 'express', input: { say: 'Hi!', emotion: 'happy', act: 'wave', onboarded: true } }] });
+  assert.equal(r.act, 'wave');
+  assert.equal(r.onboarded, true);
+  const bad = parseReply({ content: [{ type: 'tool_use', name: 'express', input: { say: 'Hi!', emotion: 'happy', act: 'backflip', onboarded: 'yes' } }] });
+  assert.equal(bad.act, undefined);
+  assert.equal(bad.onboarded, undefined);
+});
+
+test('activity and getting-to-know-you show up in the prompt only when sent', () => {
+  const plain = promptFor('Pip');
+  assert.doesNotMatch(plain, /Just before this message/);
+  assert.doesNotMatch(plain, /Getting to know your owner/);
+  const p = promptFor('Pip', 'playful', { activity: cleanActivity('reading a book about <b>octopuses</b>'), onboarding: true });
+  assert.match(p, /Just before this message you were reading a book about boctopusesb/);
+  assert.match(p, /Getting to know your owner/);
+  assert.equal(cleanActivity(42), '');
+  assert.equal(cleanActivity('x'.repeat(300)).length, 100);
+});
+
+test('acts Claude can ask for match the performances in personality.js', async () => {
+  const { readFile } = await import('node:fs/promises');
+  const src = await readFile(new URL('../public/personality.js', import.meta.url), 'utf8');
+  // Each behaviour block starts at four spaces of indent; it's an act if "act: true" appears before the next block.
+  const marked = [];
+  const blocks = [...src.matchAll(/^ {4}(\w+): \{/gm)];
+  blocks.forEach((m, i) => {
+    const end = i + 1 < blocks.length ? blocks[i + 1].index : src.indexOf('const ACTS');
+    if (/act: true/.test(src.slice(m.index, end))) marked.push(m[1]);
+  });
+  assert.deepEqual([...marked].sort(), [...ACTS].sort());
+});

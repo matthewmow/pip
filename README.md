@@ -92,7 +92,8 @@ Memory: the browser keeps the last 20 messages as context. In D1, the Worker kee
 public/
   index.html   page shell: canvas, caption, chat box, test controls, settings
   face.js      the face engine (no dependencies); createFace() returns the API below
-  app.js       chat wiring, push-to-talk, settings, test controls, keyboard shortcuts
+  app.js       chat wiring, push-to-talk, settings, first-run onboarding, test controls, keyboard shortcuts
+  personality.js idle behaviours, boredom and sleep, perform() for Claude's act
   voice.js     speech: listen(); say() / createSpeaker() with the hosted voice (Web Audio, prefetch, level()) and browser fallback; sentenceSplitter()
   memory.html  "What Pip remembers" page (+ memory.js)
   styles.css
@@ -104,6 +105,14 @@ src/memory.js  D1 reads/writes, memory prompt, conversation summaries
 migrations/    D1 schema
 test/          tests (node:test); memory tests run the real schema on Node's built-in SQLite
 ```
+
+## Personality
+
+Between conversations Pip has a life of its own (`public/personality.js`): it people-watches, reads with glasses, daydreams, chases a fly, blows bubble gum, has a morning coffee, gets bored, yawns, dozes off and eventually naps (with a nightcap late at night). The longer nobody pays attention, the sleepier it gets; any tap, typing or talking wakes it, and Claude is told what Pip was just doing so it can stay in character. Claude can also add a little performance to a reply (`act`: wave, dance, celebrate, wink, eyeroll, nod, shake, shrug, sneeze, hiccup, peekaboo).
+
+The first time Pip runs it starts asleep. Tap to wake it, and it introduces itself and asks a few questions about you, saving the answers to memory. "Get to know me again" in ⚙ settings runs it again.
+
+Try every behaviour from the test tray (☰ → Behaviours). Add `?life=fast` to the URL to run the idle clock ten times faster.
 
 ## Face API
 
@@ -117,6 +126,8 @@ face.play([{ name: 'surprised', dur: 0.4 }, { name: 'happy', dur: 1 }])  // then
 face.poke(); face.blink(); face.setFollow(false)
 face.setColor('purple')      // cyan blue green purple yellow
 face.setMouthSource(voice.level)  // mouth follows audio loudness while speaking (null = random chatter)
+face.pose('yawn'); face.prop('glasses'); face.gesture('wave'); face.think('pizza'); face.fx('hiccup'); face.reset()
+life.perform('dance')        // personality.js: any behaviour by name (window.life in the console)
 ```
 
 Test controls: tap ☰. On a keyboard, 1–0 switch moods and space toggles speaking (not while typing).

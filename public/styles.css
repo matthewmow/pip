@@ -126,3 +126,5 @@ canvas { -webkit-touch-callout: none; }
 .actions { display: flex; justify-content: space-between; gap: 8px; margin-top: 6px; }
 
 @media (prefers-reduced-motion: reduce) { *, *::before, *::after { transition: none !important; animation: none !important; } }
+/* "Get to know me again" looks like the other link rows */
+button.linkrow.plain { background: none; border: 0; border-radius: 0; min-height: 44px; padding: 0 4px; font: inherit; text-align: left; width: 100%; cursor: pointer; }
