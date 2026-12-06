@@ -18,6 +18,8 @@ npm test                         # tests (Claude is mocked, no key needed)
 
 ## Deploy
 
+**Automatic:** the `pip` Worker is connected to this repo with Cloudflare Workers Builds. Every merge or push to `main` runs `npx wrangler d1 migrations apply pip-memory --remote && npx wrangler deploy`, so database migrations and code ship together. The manual steps below are for a fresh setup or a deploy from your own machine.
+
 ```bash
 npx wrangler login
 npx wrangler secret put ANTHROPIC_API_KEY
