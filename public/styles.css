@@ -62,7 +62,7 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .fields { display: grid; gap: 10px; margin-top: 6px; }
 .fields[hidden] { display: none; }
 .card label.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; }
-.check input { width: 20px; height: 20px; accent-color: var(--glow); }
+.check input { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; accent-color: var(--glow); }
 .voice-row { display: flex; gap: 8px; }
 .card select {
   flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 15px; color: var(--ink);

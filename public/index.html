@@ -46,9 +46,16 @@
 <div id="settings" class="sheet hidden" role="dialog" aria-modal="true" aria-labelledby="settingsTitle">
   <form id="settingsForm" class="card">
     <h2 id="settingsTitle">Settings</h2>
-    <label for="token">Access token</label>
-    <input id="token" type="password" placeholder="The ACCESS_TOKEN you set on the Worker">
-    <p class="note">Saved only in this browser. Leave blank if the Worker has no token set.</p>
+    <div id="accountFields" class="fields account" hidden>
+      <p id="signedIn" class="note"></p>
+      <a class="linkrow" href="/cdn-cgi/access/logout">Sign out</a>
+    </div>
+    <div id="tokenFields" class="fields">
+      <label for="token">Access token</label>
+      <input id="token" type="password" placeholder="The ACCESS_TOKEN you set on the Worker">
+      <p class="note">Saved only in this browser. Leave blank if the Worker has no token set.</p>
+    </div>
+    <p id="syncNote" class="note"></p>
     <fieldset class="fields">
       <legend>Eye color</legend>
       <div id="colors" class="swatches" role="radiogroup" aria-label="Eye color"></div>

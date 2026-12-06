@@ -1,7 +1,8 @@
-// voice.js — browser speech in and out, no dependencies and no server calls.
+// voice.js — speech in and out behind one small API, no dependencies.
 // Speech-to-text uses the Web Speech API (Chrome, Edge, Safari; not Firefox).
-// Text-to-speech uses speechSynthesis (all modern browsers).
-// Both sit behind this small API so better providers can be swapped in via the Worker later.
+// Text-to-speech uses Pip's hosted voice from the Worker (/api/tts, the same voice on every
+// device) when it's configured, and the browser's own speechSynthesis voices otherwise or
+// whenever the hosted voice fails.
 
 const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecognition;
 const synth = globalThis.speechSynthesis;
@@ -67,10 +68,85 @@ function pickVoice(name) {
   return same.find(v => v.default) || same[0] || null;
 }
 
-// iOS and some desktop browsers only allow speech that starts inside a user gesture.
+// ---------- hosted voice ----------
+// setHostedVoice({ voice: 'luna', headers: () => ({...}) }) turns it on; setHostedVoice(null) off.
+// After a 429 (daily limit) or 503 (off on the server) it rests for 10 minutes, using browser voices.
+const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
+let hosted = null, hostedRestUntil = 0;
+let actx = null, analyser = null, levelBuf = null, playing = 0;
+
+export function setHostedVoice(cfg) { hosted = cfg?.voice ? { url: '/api/tts', ...cfg } : null; }
+export const hostedActive = () => !!(hosted && AC && Date.now() >= hostedRestUntil);
+
+function audioCtx() {
+  if (!actx && AC) {
+    actx = new AC();
+    analyser = actx.createAnalyser();
+    analyser.fftSize = 512;
+    levelBuf = new Float32Array(analyser.fftSize);
+    analyser.connect(actx.destination);
+  }
+  return actx;
+}
+
+// Loudness (0..1) of the hosted voice right now, or null when it isn't playing. Feed it to
+// face.setMouthSource() so the mouth opens with the words.
+export function level() {
+  if (!analyser || !playing) return null;
+  analyser.getFloatTimeDomainData(levelBuf);
+  let sum = 0;
+  for (const v of levelBuf) sum += v * v;
+  return Math.min(1, Math.sqrt(sum / levelBuf.length) * 5);
+}
+
+async function fetchClip(text, voiceName) {
+  const res = await fetch(hosted.url, {
+    method: 'POST',
+    headers: { 'content-type': 'application/json', ...(hosted.headers?.() || {}) },
+    body: JSON.stringify({ text, voice: voiceName }),
+  });
+  if (!res.ok) {
+    if (res.status === 429 || res.status === 503) hostedRestUntil = Date.now() + 10 * 60 * 1000;
+    throw new Error(`tts HTTP ${res.status}`);
+  }
+  const bytes = await res.arrayBuffer();
+  const c = audioCtx();
+  return await new Promise((resolve, reject) => {
+    const p = c.decodeAudioData(bytes, resolve, reject); // callback form for older Safari
+    p?.then?.(resolve, reject);
+  });
+}
+
+// Play one decoded clip. Calls started() when it begins, done() exactly once when it ends,
+// is stopped, or a safety timeout passes. Returns stop().
+function playClip(buffer, started, done) {
+  const c = audioCtx();
+  if (c.state !== 'running') throw new Error('audio locked'); // needs a tap first; caller falls back
+  const src = c.createBufferSource();
+  src.buffer = buffer;
+  src.connect(analyser);
+  let ended = false;
+  const finish = () => { if (ended) return; ended = true; playing = Math.max(0, playing - 1); clearTimeout(safety); done(); };
+  const safety = setTimeout(finish, buffer.duration * 1000 + 3000);
+  src.onended = finish;
+  playing++;
+  src.start();
+  started();
+  return () => { try { src.stop(); } catch { /* already stopped */ } finish(); };
+}
+
+// iOS and some desktop browsers only allow sound that starts inside a user gesture.
 // Call this from a tap/keypress so later replies (which arrive after a fetch) can play.
 let unlocked = false;
 export function unlock() {
+  const c = audioCtx();
+  if (c) {
+    c.resume?.().catch?.(() => {});
+    const src = c.createBufferSource(); // a silent blip inside the gesture unlocks iOS audio
+    src.buffer = c.createBuffer(1, 1, 22050);
+    src.connect(c.destination);
+    src.start(0);
+  }
   if (!canSpeak || unlocked) return;
   unlocked = true;
   const u = new SpeechSynthesisUtterance('');
@@ -81,9 +157,8 @@ export function unlock() {
 // Whatever is speaking now (a say() call or a speaker), so stopSpeaking() can end it.
 let current = null;
 export function stopSpeaking() {
-  if (!canSpeak) return;
   const c = current; current = null;
-  synth.cancel();
+  if (canSpeak) synth.cancel();
   c?.finish();
 }
 
@@ -114,55 +189,76 @@ function utter(text, { voice, rate, pitch }, started, done) {
 // Defaults lean upbeat: a touch quicker and brighter than normal speech.
 const DEFAULTS = { rate: 1.1, pitch: 1.25 };
 
-// say(text, { voice, rate, pitch, onStart, onEnd }) speaks the text, interrupting anything
-// already speaking. onEnd always fires exactly once.
+// say(text, { voice, rate, pitch, hostedVoice, engine, onStart, onEnd }) speaks the text,
+// interrupting anything already speaking. onEnd always fires exactly once.
+// engine: 'device' forces the browser's own voices; hostedVoice overrides the hosted speaker.
 export function say(text, { onStart = () => {}, onEnd = () => {}, ...opts } = {}) {
-  if (!canSpeak || !text) { onEnd(); return; }
-  stopSpeaking();
-  const me = {};
-  me.finish = utter(text, { ...DEFAULTS, ...opts }, onStart, () => { if (current === me) current = null; onEnd(); });
-  current = me;
+  if (!text) { onEnd(); return; }
+  const sp = createSpeaker({ onStart, onEnd, ...opts });
+  sp.push(text);
+  sp.end();
 }
 
 // A speaker for a reply that arrives in pieces: push() sentences as they come and they play
 // back to back; end() when no more are coming. onStart fires whenever speech starts (again),
 // onPause when it runs out of sentences before end() (e.g. waiting on a web search), and
 // onEnd once the last one finishes (or stop() / stopSpeaking() cuts it off).
-export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = () => {}, ...opts } = {}) {
+//
+// With the hosted voice on, each sentence's audio is requested as soon as it's pushed, so the
+// next one is usually ready while the current one plays. A sentence whose audio fails is
+// spoken with a browser voice instead.
+export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = () => {}, hostedVoice, engine, ...opts } = {}) {
   const o = { ...DEFAULTS, ...opts };
   const queue = [];
-  let busy = false, closed = false, finished = false, started = false, cutCurrent = null;
+  let busy = false, closed = false, finished = false, started = false, stopAudio = null;
+  const useHosted = () => engine !== 'device' && hostedActive();
+  const hv = () => hostedVoice || hosted?.voice;
 
   const finishAll = () => {
     if (finished) return;
     finished = true; queue.length = 0;
+    const s = stopAudio; stopAudio = null; s?.();
     if (current === me) current = null;
     onEnd();
   };
+  const begin = () => { if (!started) { started = true; onStart(); } };
+  const browserSay = text => { if (canSpeak) utter(text, o, begin, next); else next(); };
   const next = () => {
+    stopAudio = null;
     if (finished) return;
-    const text = queue.shift();
-    if (text === undefined) {
-      busy = false; cutCurrent = null;
+    const item = queue.shift();
+    if (item === undefined) {
+      busy = false;
       if (closed) finishAll(); else if (started) { started = false; onPause(); }
       return;
     }
     busy = true;
-    cutCurrent = utter(text, o, () => { if (!started) { started = true; onStart(); } }, next);
+    if (!item.clip) return browserSay(item.text);
+    item.clip.then(buffer => {
+      if (finished) return;
+      try { stopAudio = playClip(buffer, begin, next); }
+      catch { browserSay(item.text); }
+    }, err => {
+      if (finished) return;
+      console.warn('hosted voice failed, using browser voice:', err.message);
+      browserSay(item.text);
+    });
   };
   const me = { finish: finishAll }; // what stopSpeaking() calls
 
-  if (!canSpeak) return { push() {}, end: onEnd, stop: onEnd };
+  if (!canSpeak && !useHosted()) return { push() {}, end: onEnd, stop: onEnd };
   stopSpeaking();
   current = me;
   return {
     push(text) {
       if (finished || !text?.trim()) return;
-      queue.push(text.trim());
+      const item = { text: text.trim() };
+      if (useHosted()) { item.clip = fetchClip(item.text, hv()); item.clip.catch(() => {}); }
+      queue.push(item);
       if (!busy) next();
     },
     end() { closed = true; if (!busy && !queue.length) finishAll(); },
-    stop() { if (current === me) { current = null; synth.cancel(); } cutCurrent = null; finishAll(); },
+    stop() { if (current === me) { current = null; if (canSpeak) synth.cancel(); } finishAll(); },
   };
 }
 

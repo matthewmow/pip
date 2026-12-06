@@ -18,7 +18,7 @@ async function api(method, path, body) {
     body: body ? JSON.stringify(body) : undefined,
   });
   const data = await res.json().catch(() => ({}));
-  if (res.status === 401) throw new Error('Pip needs the access token first. Go back, tap ⚙ and add it.');
+  if (res.status === 401) throw new Error(data.signIn ? 'Your sign-in ran out. Reload this page to sign in again.' : 'Pip needs the access token first. Go back, tap ⚙ and add it.');
   if (!res.ok) throw new Error(data.error || `Something went wrong (HTTP ${res.status}).`);
   return data;
 }

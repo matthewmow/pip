@@ -5,6 +5,9 @@ import {
   validConversationId, loadMemory, memoryPrompt, saveTurn, staleConversations, summarize,
   listMemory, addFact, editFact, deleteFact, deleteConversation, forgetEverything,
 } from './memory.js';
+import { authorize } from './auth.js';
+import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
+import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
@@ -287,7 +290,7 @@ function webSearchTool(env, cf = {}, tz = 'UTC') {
   return tool;
 }
 
-const authorized = (request, env) => !env.ACCESS_TOKEN || request.headers.get('x-access-token') === env.ACCESS_TOKEN;
+const unauthorized = auth => json({ error: 'unauthorized', signIn: auth.mode === 'access' }, 401);
 const later = (ctx, promise) => {
   const p = promise.catch(err => console.error('background task failed:', err));
   if (ctx?.waitUntil) ctx.waitUntil(p);
@@ -303,7 +306,8 @@ async function remember(env, convId, userText, reply) {
 
 async function chat(request, env, ctx) {
   if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
-  if (!authorized(request, env)) return json({ error: 'unauthorized' }, 401);
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'The Worker has no ANTHROPIC_API_KEY secret set.' }, 500);
 
   let body;
@@ -351,7 +355,8 @@ async function chat(request, env, ctx) {
 
 // ---------- /api/memory: the owner's view of what Pip remembers ----------
 async function memoryApi(request, env, ctx, path) {
-  if (!authorized(request, env)) return json({ error: 'unauthorized' }, 401);
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
   if (!env.DB) return json({ error: 'Memory is not set up on this Worker.' }, 503);
   const db = env.DB, method = request.method;
   const body = ['POST', 'PATCH'].includes(method) ? await request.json().catch(() => ({})) : {};
@@ -383,15 +388,68 @@ async function memoryApi(request, env, ctx, path) {
   return json({ error: 'Not found' }, 404);
 }
 
+// ---------- /api/settings: settings that follow the owner to every device ----------
+async function settingsApi(request, env) {
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
+  const user = { mode: auth.mode, email: auth.email };
+  if (request.method === 'GET') {
+    if (!env.DB) return json({ settings: {}, synced: false, user });
+    try { return json({ settings: await getSettings(env.DB), synced: true, user }); }
+    catch (err) { console.error('settings load failed:', err); return json({ settings: {}, synced: false, user }); }
+  }
+  if (request.method === 'PUT') {
+    if (!env.DB) return json({ error: 'Settings sync needs the D1 database.' }, 503);
+    const body = await request.json().catch(() => null);
+    const out = await putSettings(env.DB, body?.settings);
+    return out.error ? json({ error: out.error }, 400) : json({ settings: out.settings, synced: true, user });
+  }
+  return json({ error: 'Use GET or PUT' }, 405);
+}
+
+// ---------- /api/tts: Pip's hosted voice ----------
+// POST { text, voice } -> audio/mpeg. 503 when off, 429 over the daily cap: the browser
+// falls back to its own voice in both cases.
+async function ttsApi(request, env, ctx) {
+  if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
+  if (!ttsEnabled(env)) return json({ error: 'Hosted voice is off.' }, 503);
+
+  const body = await request.json().catch(() => ({}));
+  const text = cleanSpeechText(body?.text);
+  if (!text) return json({ error: 'Nothing to say.' }, 400);
+  if (text.length > MAX_TTS_CHARS) return json({ error: `Keep it under ${MAX_TTS_CHARS} characters.` }, 413);
+  const speaker = AURA_SPEAKERS.includes(body?.voice) ? body.voice : DEFAULT_SPEAKER;
+
+  if (env.DB) {
+    try {
+      if (await usageToday(env.DB, 'tts_chars') + text.length > dailyCap(env)) {
+        return json({ error: 'Daily voice limit reached.' }, 429);
+      }
+    } catch (err) { console.error('usage check failed:', err); }
+  }
+
+  let audio;
+  try { audio = await synthesize(env, text, speaker); }
+  catch (err) { console.error('TTS failed:', err); return json({ error: 'Voice service error.' }, 502); }
+  if (env.DB) later(ctx, addUsage(env.DB, 'tts_chars', text.length));
+  return new Response(audio, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
+}
+
 export default {
   async fetch(request, env, ctx) {
     const { pathname } = new URL(request.url);
     if (pathname === '/api/chat') return chat(request, env, ctx);
     if (pathname === '/api/memory' || pathname.startsWith('/api/memory/')) return memoryApi(request, env, ctx, pathname);
+    if (pathname === '/api/settings') return settingsApi(request, env);
+    if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/health') {
       return json({
         ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,
         memory: !!env.DB,
+        auth: env.POLICY_AUD && env.TEAM_DOMAIN ? 'access' : env.ACCESS_TOKEN ? 'token' : 'open',
+        tts: ttsEnabled(env), speakers: AURA_SPEAKERS, defaultSpeaker: DEFAULT_SPEAKER,
         defaultPersonality: DEFAULT_PERSONALITY,
         personalities: Object.entries(PERSONALITIES).map(([id, p]) => ({ id, label: p.label, blurb: p.blurb, voice: p.voice })),
       });

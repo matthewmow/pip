@@ -98,6 +98,7 @@ export function createFace(canvas, opts = {}) {
   }
   // mouth + marks
   let speakOn = false, mouthVis = 0, mouth = 0, mouthTgt = 0, nextMouth = 0, markA = 0, markName = null;
+  let mouthSource = null; // () => loudness 0..1 of the voice playing, or null for random chatter
 
   function rr(x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y);
@@ -203,7 +204,9 @@ export function createFace(canvas, opts = {}) {
       nextSacc = now + (e.slow ? 3000 : 900) + Math.random() * (e.slow ? 3000 : 2800);
     }
     const gk = 1 - Math.exp(-dt * (e.slow ? 5 : 16)); gx += (tgx - gx) * gk; gy += (tgy - gy) * gk;
-    if (speakOn && now >= nextMouth) { mouthTgt = Math.random() < .18 ? 0 : .25 + Math.random() * .75; nextMouth = now + 70 + Math.random() * 90; }
+    const level = speakOn && mouthSource ? mouthSource() : null;
+    if (level !== null && level !== undefined) mouthTgt = Math.min(1, Math.max(0, level));
+    else if (speakOn && now >= nextMouth) { mouthTgt = Math.random() < .18 ? 0 : .25 + Math.random() * .75; nextMouth = now + 70 + Math.random() * 90; }
     if (!speakOn) mouthTgt = 0;
     mouth += (mouthTgt - mouth) * (1 - Math.exp(-dt * 22));
     mouthVis += ((speakOn ? 1 : 0) - mouthVis) * (1 - Math.exp(-dt * 8));
@@ -236,6 +239,7 @@ export function createFace(canvas, opts = {}) {
     play,               // play([{name:'surprised',dur:.4},{name:'happy',dur:1}]) then return to current
     poke,
     speak: on => { speakOn = !!on; },
+    setMouthSource: fn => { mouthSource = typeof fn === 'function' ? fn : null; }, // drive the mouth from audio loudness
     get speaking() { return speakOn; },
     blink: () => { nextBlink = 0; },
     look: (x, y, ms = 2000) => { pX = x; pY = y; lastPtr = performance.now() - 2500 + ms; },

@@ -46,7 +46,7 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
-### M4b — One Pip everywhere (sign-in, settings sync, one voice) ⏭ next, on the Windows machine
+### M4b — One Pip everywhere (sign-in, settings sync, one voice) ✅ built, ⏳ needs dashboard setup + deploy
 Goal: the same Pip, with the same voice, on my personal phone, the dedicated Pip phone, the laptop and any browser. Suggested order: sign-in, then settings sync, then the hosted voice. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
 
 Cloudflare dashboard (me, about 15 minutes):
@@ -54,28 +54,28 @@ Cloudflare dashboard (me, about 15 minutes):
 - [ ] Login methods: add One-time PIN (email code), optionally Google
 - [ ] Protect Pip with an Access application: the Worker's Cloudflare Access option on its workers.dev URL, or a self-hosted app on a custom domain
 - [ ] Policy: allow only my email; long session (for example 1 month) so the dedicated phone stays signed in
-- [ ] Copy the application's AUD tag and the team domain into Worker vars `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN`
+- [ ] Copy the application's AUD tag and the team domain into `POLICY_AUD` and `TEAM_DOMAIN` in `wrangler.jsonc`
 
 Code (Claude Code):
-- [ ] Worker verifies the `Cf-Access-Jwt-Assertion` header on `/api/*` (signature against the team's `/cdn-cgi/access/certs`, plus `aud` and expiry). Keep `ACCESS_TOKEN` as a fallback until every device has switched, then remove it
-- [ ] Settings in D1: new numbered migration with a `settings` table (key, value, updated_at); `GET` / `PUT /api/settings`; app loads settings at start and saves on change; works when `env.DB` is absent
-- [ ] Synced everywhere: personality, eye colour, speak replies, hosted voice choice. Stays per device (browser storage): the browser fallback voice and, later, the default home/work profile (M6)
-- [ ] Settings sheet: drop the token field once Access is on; show the signed-in email and a sign-out link (`/cdn-cgi/access/logout`)
+- [x] Worker verifies the `Cf-Access-Jwt-Assertion` header on `/api/*` (signature against the team's `/cdn-cgi/access/certs`, plus `aud` and expiry). Keep `ACCESS_TOKEN` as a fallback until every device has switched, then remove it
+- [x] Settings in D1: new numbered migration with a `settings` table (key, value, updated_at); `GET` / `PUT /api/settings`; app loads settings at start and saves on change; works when `env.DB` is absent
+- [x] Synced everywhere: personality, eye colour, speak replies, hosted voice choice. Stays per device (browser storage): the browser fallback voice and, later, the default home/work profile (M6)
+- [x] Settings sheet: drop the token field once Access is on; show the signed-in email and a sign-out link (`/cdn-cgi/access/logout`)
 - [ ] Optional: keep the active conversation on the server so a chat can continue on another device
-- [ ] Tests: JWT accepted and rejected (mocked keys), settings round trip, no-DB fallback
-- [ ] README: Access setup steps
+- [x] Tests: JWT accepted and rejected (mocked keys), settings round trip, no-DB fallback
+- [x] README: Access setup steps
 
 One voice everywhere (hosted voice through the Worker):
-- [ ] Add a Workers AI binding (`AI`) in `wrangler.jsonc`. No new account or API key; usage lands on the Cloudflare bill
-- [ ] `POST /api/tts` behind the same sign-in: text in, audio out via `@cf/deepgram/aura-2-en` ($0.03 per 1k characters; `@cf/deepgram/aura-1` is $0.015 if cost matters). Cap text length per request
-- [ ] Pick an Aura speaker per personality (or one for all), saved in synced settings
-- [ ] `public/voice.js`: a hosted speaker behind the existing `say` / `createSpeaker` / `stopSpeaking` / `unlock` API, so the app barely changes. Fetch audio sentence by sentence as the reply streams in, queue playback, prefetch the next sentence while the current one plays
-- [ ] Mouth sync from audio loudness (Web Audio analyser) instead of speech start/end; closes the M3 finer mouth sync item
-- [ ] Fallback to the browser voice if TTS fails or is switched off; handle the iOS first-tap audio unlock with the existing gestures
-- [ ] Cost guard: log characters per day; optional daily cap var
+- [x] Add a Workers AI binding (`AI`) in `wrangler.jsonc`. No new account or API key; usage lands on the Cloudflare bill
+- [x] `POST /api/tts` behind the same sign-in: text in, audio out via `@cf/deepgram/aura-2-en` ($0.03 per 1k characters; `@cf/deepgram/aura-1` is $0.015 if cost matters). Cap text length per request
+- [x] Pick an Aura speaker per personality (or one for all), saved in synced settings
+- [x] `public/voice.js`: a hosted speaker behind the existing `say` / `createSpeaker` / `stopSpeaking` / `unlock` API, so the app barely changes. Fetch audio sentence by sentence as the reply streams in, queue playback, prefetch the next sentence while the current one plays
+- [x] Mouth sync from audio loudness (Web Audio analyser) instead of speech start/end; closes the M3 finer mouth sync item
+- [x] Fallback to the browser voice if TTS fails or is switched off; handle the iOS first-tap audio unlock with the existing gestures
+- [x] Cost guard: log characters per day; optional daily cap var
 - [ ] Optional, for M5: generate idle sounds (yawn, sigh, hiccup) once and cache them (R2 or KV) instead of paying per play
 - [ ] If Aura doesn't sound like Pip, try ElevenLabs (separate account and key as a Worker secret; ~$0.04–0.08 per 1k characters as of Nov 2026). Skip OpenAI gpt-4o-mini-tts: scheduled to retire Jan 6, 2027
-- [ ] Tests: `/api/tts` auth, length cap and error fallback with the AI binding mocked
+- [x] Tests: `/api/tts` auth, length cap and error fallback with the AI binding mocked
 
 Try it:
 - [ ] Sign in on the laptop, personal phone and dedicated phone; change the personality on one and see it on the others

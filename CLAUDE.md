@@ -7,7 +7,7 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 
 ## Stack and conventions
 - No build step and no front-end framework: vanilla ES modules in `public/`. Keep it that way unless there's a strong reason.
-- `public/face.js` is the face engine. Its returned API (`set`, `speak`, `look`, `play`, `poke`, `blink`, `setFollow`, `current`, `speaking`) is the contract the app depends on; extend it, don't break it.
+- `public/face.js` is the face engine. Its returned API (`set`, `speak`, `setMouthSource`, `look`, `play`, `poke`, `blink`, `setFollow`, `setColor`, `current`, `speaking`) is the contract the app depends on; extend it, don't break it.
 - Emotion names must match between `EXPR` in `public/face.js` and `EMOTIONS` in `src/worker.js` (the worker omits `listening`). A test enforces this.
 - Claude is called only from the Worker, never from the browser. Secrets (`ANTHROPIC_API_KEY`, `ACCESS_TOKEN`) are Worker secrets or `.dev.vars` locally; never commit them.
 - Claude replies through the forced `express` tool so output is always `{ say, emotion, look? }`. New behaviours (memory writes, camera requests) should be new tool fields or tools, not free-text parsing.
@@ -27,5 +27,10 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - `remember` / `forget` never go to the browser (`forBrowser()` strips them).
 - `src/worker.js` must export only functions and objects: workerd treats named exports as entrypoints (a test enforces this).
 
+## Sign-in, settings and voice
+- Every `/api` route except `/api/health` goes through `authorize()` in `src/auth.js`: Cloudflare Access JWT (`POLICY_AUD` + `TEAM_DOMAIN`), then the `ACCESS_TOKEN` fallback, else open (local dev). Workers with static assets don't get `ctx.access`, so the JWT is verified by hand with WebCrypto.
+- Synced settings: `settings` table (migration `0002`), keys validated in `src/settings.js` (`personality`, `color`, `speak`, `voice`). The browser caches them in localStorage (`SYNCED` map in `app.js`); the fallback browser voice (`rf_voice`) stays per device.
+- Hosted voice: `POST /api/tts` → Workers AI `@cf/deepgram/aura-2-en` (MP3). `voice.js` fetches each sentence as it's pushed, plays via Web Audio, exposes `level()` for the mouth, and falls back to `speechSynthesis` per sentence on any failure (rests 10 min after 429/503). Daily character cap in the `usage` table.
+
 ## Next up
-See PLAN.md. Voice, streaming and memory are built; next is the remote D1 migration + deploy and living with memory for a few days, then M4b (Cloudflare Access sign-in, settings synced in D1, one hosted voice via Workers AI Deepgram Aura), then M5 (personality engine: idle behaviours, props, `perform()`), then M6 (home/work profiles with memory scoped per profile). Camera is now M8. Keep `voice.js`'s `listen` / `say` / `createSpeaker` / `stopSpeaking` API stable so speech providers can change underneath it.
+See PLAN.md. Voice, streaming and memory are built; next is the remote D1 migration + deploy and living with memory for a few days, M4b is built (Access sign-in, synced settings, hosted voice) and needs the dashboard setup + deploy; then M5 (personality engine: idle behaviours, props, `perform()`), then M6 (home/work profiles with memory scoped per profile). Camera is now M8. Keep `voice.js`'s `listen` / `say` / `createSpeaker` / `stopSpeaking` API stable so speech providers can change underneath it.

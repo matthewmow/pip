@@ -1,0 +1,51 @@
+// settings.js — owner settings stored in D1 so every device and browser gets the same Pip.
+// Device-specific things (which browser voice to fall back to) stay in the browser.
+
+import { AURA_SPEAKERS } from './tts.js';
+
+// Allowed keys and how to validate each value. Anything else is ignored.
+const RULES = {
+  personality: v => /^[a-z]{1,30}$/.test(v),
+  color: v => /^[a-z]{1,20}$/.test(v),
+  speak: v => v === 'on' || v === 'off',
+  // 'aura:<speaker>' = Pip's hosted voice (same everywhere); 'device' = this device's own voices.
+  voice: v => v === 'device' || (v.startsWith('aura:') && AURA_SPEAKERS.includes(v.slice(5))),
+};
+export const SETTING_KEYS = Object.keys(RULES);
+
+export async function getSettings(db) {
+  const { results } = await db.prepare('SELECT key, value FROM settings').all();
+  const out = {};
+  for (const { key, value } of results) if (Object.hasOwn(RULES, key)) out[key] = value;
+  return out;
+}
+
+// Validates everything first; writes nothing if any known key has a bad value.
+// Returns { settings } on success or { error } on bad input.
+export async function putSettings(db, input, now = Date.now()) {
+  if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'Send { settings: { ... } }.' };
+  const writes = [];
+  for (const [key, raw] of Object.entries(input)) {
+    if (!Object.hasOwn(RULES, key)) continue;
+    if (raw === null || raw === '') { writes.push(db.prepare('DELETE FROM settings WHERE key = ?').bind(key)); continue; }
+    const value = String(raw);
+    if (!RULES[key](value)) return { error: `Invalid value for ${key}.` };
+    writes.push(db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
+      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(key, value, now));
+  }
+  if (writes.length) await db.batch(writes);
+  return { settings: await getSettings(db) };
+}
+
+// ---------- usage counters (cost guards) ----------
+const utcDay = now => new Date(now).toISOString().slice(0, 10);
+
+export async function usageToday(db, kind, now = Date.now()) {
+  const row = await db.prepare('SELECT amount FROM usage WHERE day = ? AND kind = ?').bind(utcDay(now), kind).first();
+  return row?.amount || 0;
+}
+
+export async function addUsage(db, kind, amount, now = Date.now()) {
+  await db.prepare(`INSERT INTO usage (day, kind, amount) VALUES (?, ?, ?)
+    ON CONFLICT(day, kind) DO UPDATE SET amount = amount + excluded.amount`).bind(utcDay(now), kind, amount).run();
+}
