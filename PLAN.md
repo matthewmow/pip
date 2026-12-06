@@ -46,14 +46,87 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
-### M5 — Eyes (camera)
-- [ ] "What am I holding?" — send one camera frame with the message, on request only
-- [ ] Optional: notice when someone sits down (cheap local motion check, then one frame to Claude)
-- [ ] Keep camera use explicit and visible (indicator on screen)
+### M5 — Personality engine (idle life)
+Pip should feel alive when nobody is talking to it. Suggested order: M5 → M6 → M7 → M8 → M9 → M10.
 
-### M6 — Body (optional)
-- [ ] ESP32 + two servos pan-tilt stand (~$20–30) holding the device
-- [ ] Face turns toward the speaker; nods and tilts on emotion changes
+Engine:
+- [ ] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
+- [ ] Boredom timeline: the longer nobody interacts, the more it drifts: people-watching → bored → yawning → dozing → asleep. Any touch, voice or face resets it
+- [ ] Time-of-day energy: groggy mornings, perky midday, sleepy late; quiet hours where it only dozes; a poke after midnight gets `grumpy`
+- [ ] Pip knows what it was doing: the current idle activity goes into the system prompt ("you were just reading a book about octopuses") so replies stay in character ("Oh! You startled me — I was at the good part")
+- [ ] Claude can trigger behaviours: new optional `act` field on `express` (for example `wave`, `dance`, `wink`, `eyeroll`, `nod`), with names shared between worker and face like `EMOTIONS`
+
+Face engine additions (`public/face.js`, extend the API, don't break it):
+- [ ] `perform(name)` for scripted behaviours (keyframed sequences of moods, gaze, props and marks)
+- [ ] Props layer drawn over or around the eyes: reading glasses, headphones, sleep cap, party hat, coffee mug, book
+- [ ] A small cartoon hand that pops up from the bottom edge for waves, gestures and swatting
+- [ ] Thought bubble with tiny pictures for daydreams
+
+Behaviours:
+- [ ] Idle routine: people-watching (slow scans, little double-takes), bored sigh, yawn, dozing off and jolting awake
+- [ ] Reading with glasses: eyes sweep line by line, page flips; Claude picks the "book"
+- [ ] Wave to get attention when someone is nearby but quiet (camera, M8) or after long idle
+- [ ] Dance: bounce and sway with headphones; to real music via beat detection once the mic is always on (M7)
+- [ ] Quirks: hiccups, sneeze (eyes jump), following and swatting an imaginary fly, blowing a bubble, wink, eye-roll at bad jokes
+- [ ] Daydreams: thought bubble with a fish, cloud, pizza and so on
+- [ ] Props by occasion: coffee mug in the morning, sleep cap and z's at night, party hat on special days
+- [ ] Games: peekaboo (hides below the screen edge and peeks back), staring contest (blinks first, acts annoyed)
+
+Done when: left alone for an afternoon, Pip is entertaining to glance at and never feels repetitive.
+
+### M6 — Home and work modes
+Pip will live at home for testing and on my work desk as a novelty for me and coworkers (not in student sessions), and may go back and forth.
+
+- [ ] Profile switch in settings: `home` / `work` (manual toggle; auto-detecting location is fussy)
+- [ ] Memory scoped per profile: new migration adding a `profile` column to conversations and facts; only the active profile's memories reach the prompt, so work Pip never mentions home life
+- [ ] Per-profile personality, eye colour, voice, idle behaviour set and enrolled faces
+- [ ] Work guardrails in the prompt: office-friendly humour, no home topics, no gossip or office politics even when baited
+- [ ] Busy mode: one tap (or the calendar, M9) puts on headphones, mutes speech and pauses idle sounds; nothing chimes in during calls or meetings
+- [ ] Privacy tap: camera and mic fully off, Pip visibly asleep; easy to reach in both modes
+- [ ] Work party tricks: daily fortune or fun fact, quick trivia, rock-paper-scissors, fake-dramatic compliments, guessing someone's mood
+- [ ] Running bits per person (needs M8 recognition): small shared jokes remembered per coworker ("Back for more trivia?")
+
+Done when: I can carry the phone between home and work, flip one switch, and get the right Pip with the right memories.
+
+### M7 — Wake word ("Hey Pip Pip")
+- [ ] Always-listening wake word on the device with openWakeWord in the browser (onnxruntime-web; browser ports exist). Only after the wake word does audio go to speech-to-text and Claude
+- [ ] Train a custom "hey pip pip" model (openWakeWord's Colab or Kaggle notebook, synthetic voices; about an hour). Test false triggers and misses; repeated short syllables can be tricky. Fallback phrase if needed (for example "Hey Pipster")
+- [ ] Not Porcupine: Picovoice ended its free tier on June 30, 2026
+- [ ] Wake word hands off to the existing push-to-talk path (`voice.js` `listen()`), with the `listening` face
+- [ ] Keep the screen on (Screen Wake Lock); iOS pauses mic and camera when the screen locks or the app is backgrounded, so treat the phone as a dedicated, plugged-in Pip
+- [ ] Sound reactions from the same mic stream, no AI needed: startle at loud bangs, perk up at voices, beat detection for dancing
+- [ ] Respect busy and privacy modes (wake word off when muted)
+
+Done when: I can say "Hey Pip Pip" across the desk and it reliably answers, without random false wake-ups.
+
+### M8 — Eyes (camera) and recognising people
+- [ ] "What am I holding?" — send one camera frame with the message, on request only
+- [ ] Always-on local presence: cheap on-device motion and face detection (no Claude calls) to notice someone sitting down, someone walking by, or that I'm back after a while
+- [ ] Gaze follows the detected face instead of the touch point
+- [ ] Face recognition on the device: enrol by saying "this is Matt" (browser face-embedding library); greet by name and pick up where we left off. Expect misses in dim light and at odd angles
+- [ ] Faces never leave the device; enrolment is opt-in only; everyone else is just "a visitor"
+- [ ] One frame to Claude only on request or meaningful events, never continuous video (cost and privacy)
+- [ ] Visible camera-on indicator, and the privacy tap turns it off
+- [ ] Check that Dana is comfortable with an always-on camera at home; coworkers opt in at work
+
+Done when: Pip notices me sit down, greets me by name, and looks at whoever is talking, all without streaming video anywhere.
+
+### M9 — Calendar awareness
+- [ ] Busy mode automatically during meetings and calls; perks up between them ("That was a long one. Coffee?")
+- [ ] Source: a published calendar feed (ICS URL) fetched by the Worker is the simplest route; Microsoft Graph needs an app registration, which at work may need IT approval
+- [ ] Only free/busy and titles if needed; no calendar details shown on screen
+
+### M10 — Body (optional)
+- [ ] Pan-tilt stand holding the phone; face turns toward the speaker, nods and tilts on emotion changes and behaviours (waves, dances)
+- [ ] Commands go phone → Worker → ESP32 over the internet (WebSocket, likely a Durable Object), not over the local network: campus Wi-Fi isolates devices and its logins are hard for an ESP32, so this works the same at home, at work or on a phone hotspot
+- [ ] Recommended parts (about $40–50, prices from Dec 2026 searches):
+  - ESP32-S3-DevKitC-1 (~$15; built-in USB makes flashing easy; any ESP32 dev board works)
+  - 2× MG90S metal-gear micro servos (~$10 a pair)
+  - Pan-tilt bracket for SG90/MG90S servos (~$4–12, for example ShillehTek or SparkFun ROB-14391). Not Adafruit's Mini Pan-Tilt Kit: metal-gear 9g servos don't fit it
+  - 5V 3–4A power supply for the servos, separate from the ESP32 (~$10)
+  - Small phone clamp and jumper wires (~$10)
+- [ ] Risk: micro brackets are rated for light payloads; a phone works if mounted balanced over the tilt axis with gentle movements. Upgrade path: 2× MG996R standard servos on an aluminium MG995/MG996R bracket with a beefier supply (also the route for a tablet)
+- [ ] No PCA9685 servo driver needed for two servos
 
 ### Answers and lookups
 - [x] Answers questions like an assistant, not just chat (prompt)
@@ -68,6 +141,9 @@ Done when: it remembers yesterday's conversation without me repeating it, and I 
 - Which device it lives on
 - Speech providers (M3)
 - Model: Haiku for speed and cost vs Sonnet for depth; maybe Haiku by default and Sonnet when asked something hard
+- Final wake phrase: "Hey Pip Pip" or a fallback, after testing (M7)
+- Calendar source for busy mode: ICS feed vs Microsoft Graph (M9)
+- Micro-servo stand vs the sturdier MG996R build (M10)
 
 ## Cost notes
-Text chat with Haiku is a fraction of a cent per exchange at these lengths. Voice adds speech provider costs. Camera frames are the expensive part, so they stay on request.
+Text chat with Haiku is a fraction of a cent per exchange at these lengths. Voice adds speech provider costs. Camera frames are the expensive part, so they stay on request. The idle engine, wake word, sound reactions, presence detection and face recognition all run on the device and cost nothing per use.
