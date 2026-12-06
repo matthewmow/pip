@@ -179,7 +179,7 @@ Done when: "Remind me at 3 to send the newsletter" gets a wave, a sign and a spo
 - [x] The owner (`OWNER_EMAIL`) invites people by email in ⚙ settings and can remove them (removing deletes their Pip's data); anyone else who signs in is told to ask for an invite
 - [x] Daily chat cap for invited people (`MEMBER_DAILY_CHATS`, default 150); the hosted-voice cap is per person
 - [x] Let invited people through Cloudflare Access: anyone can sign in with an emailed code (One-time PIN, "Anyone (Pip invite list decides)" policy), and Pip's invite list decides who gets in
-- [ ] Invite Ellie
+- [x] Invite Ellie (Dec 6, 2026)
 
 ### M6 — Home and work modes ✅ built Dec 6, 2026
 Pip will live at home for testing and on my work desk as a novelty for me and coworkers (not in student sessions), and may go back and forth.
