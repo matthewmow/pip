@@ -1,4 +1,4 @@
 # Copy to .dev.vars for local development (wrangler dev reads it). Never commit .dev.vars.
 ANTHROPIC_API_KEY=sk-ant-your-key-here
-# Optional locally; strongly recommended once deployed so strangers can't spend your API credits.
-ACCESS_TOKEN=pick-a-long-random-string
+# Optional. Deployed Pip uses Cloudflare Access sign-in instead (POLICY_AUD / TEAM_DOMAIN in wrangler.jsonc).
+# ACCESS_TOKEN=pick-a-long-random-string

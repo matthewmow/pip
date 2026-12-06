@@ -5,11 +5,18 @@ import * as voice from './voice.js';
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
 
-// ---------- local settings (one browser only) ----------
+// ---------- settings ----------
+// Synced settings live in the Worker's database so every device gets the same Pip; this
+// browser keeps a copy so the page starts right away. Device-only: the access token and
+// which of this device's own voices to fall back to (rf_voice).
 const store = {
   get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
+// synced key -> local key. Local '' means "default" (absent on the server).
+const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode' };
+let synced = false;            // true once the server's settings have loaded
+let account = { mode: 'open', email: null };
 
 const face = createFace($('face'), {
   bottomInset: () => bottom.offsetHeight * 0.9,
@@ -17,6 +24,7 @@ const face = createFace($('face'), {
   color: store.get('rf_color'),
 });
 window.face = face; // handy for poking at it from the browser console
+face.setMouthSource(voice.level); // with the hosted voice, the mouth follows the words
 
 // The page accents (buttons, focus rings) follow the eye colour.
 function applyColor(name) {
@@ -25,14 +33,56 @@ function applyColor(name) {
 }
 applyColor(face.color);
 
-// Personalities come from the Worker so the prompts live in one place.
+// Personalities and voices come from the Worker so they live in one place.
 let personas = [], defaultPersona = 'playful';
+let tts = { on: false, speakers: [], defaultSpeaker: 'luna' };
 const persona = () => personas.find(p => p.id === store.get('rf_persona')) || personas.find(p => p.id === defaultPersona);
+
+// Pip's hosted voice unless this device was set to its own voices (or the server has none).
+function configureVoice() {
+  const mode = store.get('rf_voicemode'); // '', 'device', 'aura:<speaker>'
+  if (!tts.on || mode === 'device') return voice.setHostedVoice(null);
+  const speaker = mode.startsWith('aura:') && tts.speakers.includes(mode.slice(5)) ? mode.slice(5) : tts.defaultSpeaker;
+  voice.setHostedVoice({ voice: speaker, headers: authHeaders });
+}
+
 fetch('/api/health').then(r => r.json()).then(d => {
   personas = Array.isArray(d.personalities) ? d.personalities : [];
   defaultPersona = d.defaultPersonality || defaultPersona;
   $('memoryLink').hidden = !d.memory;
+  tts = { on: !!d.tts, speakers: Array.isArray(d.speakers) ? d.speakers : [], defaultSpeaker: d.defaultSpeaker || 'luna' };
+  account.mode = d.auth || account.mode;
+  configureVoice();
+  loadSyncedSettings();
 }).catch(() => { /* settings just won't offer personalities */ });
+
+// Pull settings from the Worker and apply them. Silent on failure: the local copy still works.
+async function loadSyncedSettings() {
+  try {
+    const res = await fetch('/api/settings', { headers: authHeaders() });
+    if (!res.ok) return;
+    const d = await res.json();
+    account = { mode: d.user?.mode || account.mode, email: d.user?.email || null };
+    if (!d.synced) return;
+    synced = true;
+    for (const [key, local] of Object.entries(SYNCED)) {
+      const v = d.settings?.[key] || '';
+      store.set(local, key === 'speak' && v === 'on' ? '' : v);
+    }
+    applyColor(store.get('rf_color') || 'cyan');
+    configureVoice();
+  } catch { /* offline or signed out: keep the local copy */ }
+}
+
+// Push this device's copy of the synced settings to the Worker. Returns true if it stuck.
+async function saveSyncedSettings() {
+  const settings = {};
+  for (const [key, local] of Object.entries(SYNCED)) settings[key] = store.get(local) || null;
+  try {
+    const res = await fetch('/api/settings', { method: 'PUT', headers: authHeaders(), body: JSON.stringify({ settings }) });
+    return res.ok;
+  } catch { return false; }
+}
 
 // ---------- conversation ----------
 const MAX_TURNS = 20;           // messages kept and sent as context
@@ -55,7 +105,7 @@ function fakeSpeak(text) {
   speakTimer = setTimeout(() => face.speak(false), Math.min(12000, Math.max(1000, words * 300)));
 }
 
-const voiceOn = () => voice.canSpeak && store.get('rf_speak') !== 'off';
+const voiceOn = () => (voice.canSpeak || voice.hostedActive()) && store.get('rf_speak') !== 'off';
 
 function hush() {
   clearTimeout(speakTimer);
@@ -143,9 +193,10 @@ async function send(text) {
       body: JSON.stringify({ stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone }),
     });
     if (res.status === 401) {
+      const data = await res.json().catch(() => ({}));
       history.pop();
       face.set('grumpy');
-      showCaption('I need the access token first. Tap ⚙ to add it.', true);
+      showCaption(data.signIn ? 'Your sign-in ran out. Reload the page to sign in again.' : 'I need the access token first. Tap ⚙ to add it.', true);
       return;
     }
     if (!res.ok) {
@@ -180,7 +231,9 @@ async function send(text) {
     speaker?.stop();
     history.pop();
     face.set('sad');
-    showCaption("I couldn't reach my brain just now. Try again?", true);
+    // With Access on, an expired sign-in shows up as a failed fetch (a redirect to the login page).
+    const hint = account.mode === 'access' && err instanceof TypeError ? ' If you were away a while, reload to sign in again.' : '';
+    showCaption(`I couldn't reach my brain just now. Try again?${hint}`, true);
   } finally {
     busy = false; $('sendBtn').disabled = false;
     settleLater();
@@ -269,17 +322,31 @@ canvas.addEventListener('contextmenu', ev => ev.preventDefault());
 const sheet = $('settings');
 const voiceSel = $('voiceSel'), speakReplies = $('speakReplies');
 
+// Voice picker values: 'aura:<speaker>' (Pip's voice, same on every device) or
+// 'device:<name>' (this device's own voices; 'device:' = automatic).
+const esc = t => String(t).replace(/&/g, '&amp;').replace(/</g, '&lt;').replace(/"/g, '&quot;');
+const cap = t => t[0].toUpperCase() + t.slice(1);
 function fillVoices() {
-  const list = voice.listVoices();
-  const saved = store.get('rf_voice');
-  voiceSel.innerHTML = '<option value="">Automatic</option>' + list.map(v => {
-    const label = `${v.name} (${v.lang})${v.local ? '' : ' · online'}`;
-    return `<option value="${v.name.replace(/"/g, '&quot;')}">${label.replace(/</g, '&lt;')}</option>`;
-  }).join('');
-  voiceSel.value = list.some(v => v.name === saved) ? saved : '';
+  const list = voice.canSpeak ? voice.listVoices() : [];
+  const mode = store.get('rf_voicemode'), saved = store.get('rf_voice');
+  let html = '';
+  if (tts.on) {
+    html += '<optgroup label="Pip\'s voice (same on every device)">' + tts.speakers.map(s =>
+      `<option value="aura:${s}">${cap(s)}${s === tts.defaultSpeaker ? ' (default)' : ''}</option>`).join('') + '</optgroup>';
+  }
+  if (voice.canSpeak) {
+    html += '<optgroup label="This device\'s voices"><option value="device:">Automatic</option>' + list.map(v =>
+      `<option value="device:${esc(v.name)}">${esc(`${v.name} (${v.lang})${v.local ? '' : ' · online'}`)}</option>`).join('') + '</optgroup>';
+  }
+  voiceSel.innerHTML = html;
+  const want = tts.on && mode !== 'device'
+    ? (mode.startsWith('aura:') && tts.speakers.includes(mode.slice(5)) ? mode : `aura:${tts.defaultSpeaker}`)
+    : `device:${list.some(v => v.name === saved) ? saved : ''}`;
+  voiceSel.value = want;
+  if (voiceSel.value !== want && voiceSel.options.length) voiceSel.selectedIndex = 0;
 }
 
-if (!voice.canSpeak) $('voiceFields').hidden = true;
+if (!voice.canSpeak && !tts.on) $('voiceFields').hidden = true;
 else speechSynthesis.addEventListener?.('voiceschanged', () => { if (!sheet.classList.contains('hidden')) fillVoices(); });
 
 // Eye colour swatches preview live; closing without saving puts the old colour back.
@@ -310,35 +377,55 @@ function closeSettings() {
   sheet.classList.add('hidden');
 }
 
+function fillAccount() {
+  const access = account.mode === 'access';
+  $('tokenFields').hidden = access;
+  $('accountFields').hidden = !access;
+  $('signedIn').textContent = account.email ? `Signed in as ${account.email}` : 'Signed in with Cloudflare Access';
+  $('syncNote').textContent = synced ? 'Personality, eye color, voice and speaking sync to all your devices.' : 'Settings are saved on this device only.';
+}
+
 $('settingsBtn').onclick = () => {
+  $('voiceFields').hidden = !voice.canSpeak && !tts.on;
+  fillAccount();
   $('token').value = store.get('rf_token');
   speakReplies.checked = store.get('rf_speak') !== 'off';
   pickedColor = face.color; paintSwatches();
   fillPersonas();
   fillVoices();
   sheet.classList.remove('hidden');
-  $('token').focus();
+  (account.mode === 'access' ? personaSel : $('token')).focus();
 };
 sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSettings(); });
 addEventListener('keydown', ev => { if (ev.key === 'Escape' && !sheet.classList.contains('hidden')) closeSettings(); });
-$('settingsForm').addEventListener('submit', ev => {
+$('settingsForm').addEventListener('submit', async ev => {
   ev.preventDefault();
-  store.set('rf_token', $('token').value.trim());
+  if (account.mode !== 'access') store.set('rf_token', $('token').value.trim());
   store.set('rf_speak', speakReplies.checked ? '' : 'off');
-  store.set('rf_voice', voiceSel.value);
+  const v = voiceSel.value || '';
+  if (v.startsWith('aura:')) store.set('rf_voicemode', v === `aura:${tts.defaultSpeaker}` ? '' : v);
+  else if (v.startsWith('device:')) { store.set('rf_voicemode', tts.on ? 'device' : ''); store.set('rf_voice', v.slice(7)); }
   store.set('rf_color', pickedColor === 'cyan' ? '' : pickedColor);
   const changedPersona = personaSel.value && personaSel.value !== persona()?.id;
   if (personaSel.value) store.set('rf_persona', personaSel.value === defaultPersona ? '' : personaSel.value);
+  configureVoice();
   sheet.classList.add('hidden');
-  showCaption(changedPersona ? `Saved. Personality: ${persona().label}.` : 'Saved.');
+  const where = synced ? ((await saveSyncedSettings()) ? '' : ' (on this device only for now)') : '';
+  showCaption((changedPersona ? `Saved. Personality: ${persona().label}.` : 'Saved.') + where);
 });
 $('testVoice').onclick = () => {
   voice.unlock();
-  voice.say('Hi there! This is how I sound.', {
-    voice: voiceSel.value,
+  const v = voiceSel.value || '';
+  const common = { onStart: () => face.speak(true), onEnd: () => face.speak(false) };
+  if (v.startsWith('aura:') && voice.hostedActive()) voice.say('Hi there! This is how I sound.', { hostedVoice: v.slice(5), ...common });
+  else if (v.startsWith('aura:')) {
+    // Hosted voice not configured on this page yet (e.g. it was set to device voices): turn it on to preview.
+    voice.setHostedVoice({ voice: v.slice(5), headers: authHeaders });
+    voice.say('Hi there! This is how I sound.', { ...common, onEnd: () => { common.onEnd(); configureVoice(); } });
+  } else voice.say('Hi there! This is how I sound.', {
+    engine: 'device', voice: v.slice(7),
     ...personas.find(p => p.id === personaSel.value)?.voice,
-    onStart: () => face.speak(true),
-    onEnd: () => face.speak(false),
+    ...common,
   });
 };
 $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
