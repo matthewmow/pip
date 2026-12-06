@@ -136,3 +136,14 @@ button.linkrow.plain { background: none; border: 0; border-radius: 0; min-height
 .ringbar[hidden] { display: none; }
 .ringbar #ringText { font-weight: 600; min-width: 0; overflow-wrap: anywhere; }
 .ring-actions { display: flex; gap: 8px; }
+
+/* People list in settings (owner only) */
+.people { list-style: none; margin: 0; padding: 0; display: grid; gap: 6px; }
+.people li { display: flex; align-items: center; justify-content: space-between; gap: 8px; font-size: 15px; }
+.people li span { min-width: 0; overflow-wrap: anywhere; }
+.people li button { min-height: 36px; padding: 4px 12px; font-size: 14px; }
+.add-person { display: flex; flex-wrap: wrap; gap: 8px; }
+.add-person #personEmail { flex: 1 1 100%; }
+.add-person #personName { flex: 1 1 0; }
+/* Not invited: chat disabled */
+#chat.locked { opacity: .45; pointer-events: none; }

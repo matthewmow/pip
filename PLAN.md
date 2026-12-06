@@ -135,11 +135,18 @@ Done when: left alone for an afternoon, Pip is entertaining to glance at and nev
 
 Done when: "Remind me at 3 to send the newsletter" gets a wave, a sign and a spoken nudge at 3, or a push notification if no Pip screen is open.
 
+### M5c — One Pip per person ✅ built Dec 6, 2026
+- [x] Each signed-in person gets their own Pip: memory, conversations, settings, voice, getting-to-know-you, reminders and notifications are kept apart by user id (migration `0004`); existing data belongs to the owner
+- [x] The owner (`OWNER_EMAIL`) invites people by email in ⚙ settings and can remove them (removing deletes their Pip's data); anyone else who signs in is told to ask for an invite
+- [x] Daily chat cap for invited people (`MEMBER_DAILY_CHATS`, default 150); the hosted-voice cap is per person
+- [ ] Let invited people through Cloudflare Access (either add each email to the Access policy, or allow any emailed-code sign-in and let Pip's invite list decide)
+- [ ] Invite Ellie
+
 ### M6 — Home and work modes
 Pip will live at home for testing and on my work desk as a novelty for me and coworkers (not in student sessions), and may go back and forth.
 
 - [ ] Profile switch in settings: `home` / `work` (manual toggle; auto-detecting location is fussy)
-- [ ] Memory scoped per profile: new migration adding a `profile` column to conversations and facts; only the active profile's memories reach the prompt, so work Pip never mentions home life
+- [ ] Memory scoped per profile within each person: add a `profile` column next to `user_id`; only the active profile's memories reach the prompt, so work Pip never mentions home life
 - [ ] Per-profile personality, eye colour, voice, idle behaviour set and enrolled faces
 - [ ] Work guardrails in the prompt: office-friendly humour, no home topics, no gossip or office politics even when baited
 - [ ] Busy mode: one tap (or the calendar, M9) puts on headphones, mutes speech and pauses idle sounds; nothing chimes in during calls or meetings

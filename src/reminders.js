@@ -83,67 +83,68 @@ Reminders and timers (today is ${localDate(now, tz)} where your owner is):
 // ---------- storage ----------
 const row = r => r && { id: r.id, text: r.text, kind: r.kind, focus: !!r.focus, dueAt: r.due_at, firedAt: r.fired_at, doneAt: r.done_at, createdAt: r.created_at };
 
-export async function addReminder(db, { text, dueAt, kind = 'reminder', focus = false }, now = Date.now()) {
-  const r = await db.prepare(`INSERT INTO reminders (text, kind, focus, due_at, created_at) VALUES (?, ?, ?, ?, ?)
-    RETURNING id, text, kind, focus, due_at, created_at, fired_at, done_at`).bind(text, kind, focus ? 1 : 0, dueAt, now).first();
+// Every storage function takes uid: whose reminders ('owner', or an invited person's email).
+export async function addReminder(db, uid, { text, dueAt, kind = 'reminder', focus = false }, now = Date.now()) {
+  const r = await db.prepare(`INSERT INTO reminders (text, kind, focus, due_at, created_at, user_id) VALUES (?, ?, ?, ?, ?, ?)
+    RETURNING id, text, kind, focus, due_at, created_at, fired_at, done_at`).bind(text, kind, focus ? 1 : 0, dueAt, now, uid).first();
   return row(r);
 }
 
 // Not dismissed, and due in the future or within the last 12 hours.
-export async function listReminders(db, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT * FROM reminders WHERE done_at IS NULL AND due_at > ?
-    ORDER BY due_at LIMIT 50`).bind(now - 12 * 60 * MIN).all();
+export async function listReminders(db, uid, now = Date.now()) {
+  const { results } = await db.prepare(`SELECT * FROM reminders WHERE user_id = ? AND done_at IS NULL AND due_at > ?
+    ORDER BY due_at LIMIT 50`).bind(uid, now - 12 * 60 * MIN).all();
   return results.map(row);
 }
 
-export async function upcomingForPrompt(db, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT id, text, due_at FROM reminders WHERE done_at IS NULL AND due_at > ?
-    ORDER BY due_at LIMIT 15`).bind(now).all();
+export async function upcomingForPrompt(db, uid, now = Date.now()) {
+  const { results } = await db.prepare(`SELECT id, text, due_at FROM reminders WHERE user_id = ? AND done_at IS NULL AND due_at > ?
+    ORDER BY due_at LIMIT 15`).bind(uid, now).all();
   return results;
 }
 
-export async function updateReminder(db, id, change, now = Date.now()) {
-  if (change.done) await db.prepare('UPDATE reminders SET done_at = ? WHERE id = ?').bind(now, id).run();
-  else if (change.fired) await db.prepare('UPDATE reminders SET fired_at = COALESCE(fired_at, ?) WHERE id = ?').bind(now, id).run();
+export async function updateReminder(db, uid, id, change, now = Date.now()) {
+  if (change.done) await db.prepare('UPDATE reminders SET done_at = ? WHERE id = ? AND user_id = ?').bind(now, id, uid).run();
+  else if (change.fired) await db.prepare('UPDATE reminders SET fired_at = COALESCE(fired_at, ?) WHERE id = ? AND user_id = ?').bind(now, id, uid).run();
   else if (Number(change.snoozeMinutes) > 0) {
-    await db.prepare('UPDATE reminders SET due_at = ?, fired_at = NULL WHERE id = ?').bind(now + Number(change.snoozeMinutes) * MIN, id).run();
+    await db.prepare('UPDATE reminders SET due_at = ?, fired_at = NULL WHERE id = ? AND user_id = ?').bind(now + Number(change.snoozeMinutes) * MIN, id, uid).run();
   } else return null;
-  return row(await db.prepare('SELECT * FROM reminders WHERE id = ?').bind(id).first());
+  return row(await db.prepare('SELECT * FROM reminders WHERE id = ? AND user_id = ?').bind(id, uid).first());
 }
 
-export async function cancelReminders(db, ids, now = Date.now()) {
+export async function cancelReminders(db, uid, ids, now = Date.now()) {
   if (!ids.length) return 0;
-  await db.batch(ids.map(id => db.prepare('UPDATE reminders SET done_at = ? WHERE id = ? AND done_at IS NULL').bind(now, id)));
+  await db.batch(ids.map(id => db.prepare('UPDATE reminders SET done_at = ? WHERE id = ? AND user_id = ? AND done_at IS NULL').bind(now, id, uid)));
   return ids.length;
 }
 
-export async function deleteReminder(db, id) {
-  await db.prepare('DELETE FROM reminders WHERE id = ?').bind(id).run();
+export async function deleteReminder(db, uid, id) {
+  await db.prepare('DELETE FROM reminders WHERE id = ? AND user_id = ?').bind(id, uid).run();
 }
 
 // Act on what Claude asked for in a reply. Returns { reminders: [...created], cancelled: [...ids] }.
-export async function applyRequests(db, req, tz, now = Date.now()) {
+export async function applyRequests(db, uid, req, tz, now = Date.now()) {
   const created = [];
-  if (req.cancel) await cancelReminders(db, req.cancel, now);
+  if (req.cancel) await cancelReminders(db, uid, req.cancel, now);
   if (req.remind) {
     const dueAt = resolveDue(req.remind, tz, now);
-    if (dueAt) created.push(await addReminder(db, { text: req.remind.text, dueAt }, now));
+    if (dueAt) created.push(await addReminder(db, uid, { text: req.remind.text, dueAt }, now));
   }
   if (req.timer) {
     const dueAt = now + Math.round(req.timer.minutes * MIN);
-    created.push(await addReminder(db, { text: req.timer.label || `${req.timer.minutes} minute timer`, dueAt, kind: 'timer', focus: req.timer.focus }, now));
+    created.push(await addReminder(db, uid, { text: req.timer.label || `${req.timer.minutes} minute timer`, dueAt, kind: 'timer', focus: req.timer.focus }, now));
   }
   return { reminders: created, cancelled: req.cancel || [] };
 }
 
 // ---------- presence ----------
-export async function checkIn(db, device, now = Date.now()) {
+export async function checkIn(db, uid, device, now = Date.now()) {
   if (!/^[\w-]{6,64}$/.test(device || '')) return;
-  await db.prepare(`INSERT INTO presence (device, last_seen) VALUES (?, ?)
-    ON CONFLICT(device) DO UPDATE SET last_seen = excluded.last_seen`).bind(device, now).run();
+  await db.prepare(`INSERT INTO presence (device, last_seen, user_id) VALUES (?, ?, ?)
+    ON CONFLICT(device) DO UPDATE SET last_seen = excluded.last_seen, user_id = excluded.user_id`).bind(device, now, uid).run();
 }
-export async function screenActive(db, now = Date.now()) {
-  return !!(await db.prepare('SELECT 1 FROM presence WHERE last_seen > ? LIMIT 1').bind(now - ACTIVE_WINDOW_MS).first());
+export async function screenActive(db, uid, now = Date.now()) {
+  return !!(await db.prepare('SELECT 1 FROM presence WHERE user_id = ? AND last_seen > ? LIMIT 1').bind(uid, now - ACTIVE_WINDOW_MS).first());
 }
 
 // ---------- push (VAPID, payload-less) ----------
@@ -172,18 +173,18 @@ export async function vapidHeader(endpoint, { publicKey, privateKey }, subject =
   return `vapid t=${unsigned}.${b64url(sig)}, k=${publicKey}`;
 }
 
-export async function saveSubscription(db, endpoint, now = Date.now()) {
+export async function saveSubscription(db, uid, endpoint, now = Date.now()) {
   if (!/^https:\/\/[^\s]{10,800}$/.test(endpoint || '')) return false;
-  await db.prepare('INSERT OR REPLACE INTO push_subscriptions (endpoint, created_at) VALUES (?, ?)').bind(endpoint, now).run();
+  await db.prepare('INSERT OR REPLACE INTO push_subscriptions (endpoint, created_at, user_id) VALUES (?, ?, ?)').bind(endpoint, now, uid).run();
   return true;
 }
 export async function removeSubscription(db, endpoint) {
   await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
 }
 
-// Ping every subscribed device. Expired subscriptions (404/410) are removed. Returns how many got it.
-export async function pushAll(db, subject) {
-  const { results } = await db.prepare('SELECT endpoint FROM push_subscriptions').all();
+// Ping every device this person subscribed. Expired subscriptions (404/410) are removed. Returns how many got it.
+export async function pushAll(db, uid, subject) {
+  const { results } = await db.prepare('SELECT endpoint FROM push_subscriptions WHERE user_id = ?').bind(uid).all();
   if (!results.length) return 0;
   const keys = await vapidKeys(db);
   let sent = 0;
@@ -201,16 +202,23 @@ export async function pushAll(db, subject) {
   return sent;
 }
 
-// The cron's job: due reminders nobody is looking at get pushed (once).
+// The cron's job: for each person, due reminders nobody is looking at get pushed (once)
+// to that person's own devices.
 export async function pushDue(db, subject, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT id FROM reminders WHERE done_at IS NULL AND fired_at IS NULL AND due_at <= ?`).bind(now).all();
-  if (!results.length || await screenActive(db, now)) return { due: results.length, pushed: 0 };
-  await db.batch(results.map(r => db.prepare('UPDATE reminders SET fired_at = ? WHERE id = ?').bind(now, r.id)));
-  return { due: results.length, pushed: await pushAll(db, subject) };
+  const { results } = await db.prepare(`SELECT id, user_id FROM reminders WHERE done_at IS NULL AND fired_at IS NULL AND due_at <= ?`).bind(now).all();
+  const byUser = new Map();
+  for (const r of results) byUser.set(r.user_id, [...(byUser.get(r.user_id) || []), r.id]);
+  let pushed = 0;
+  for (const [uid, ids] of byUser) {
+    if (await screenActive(db, uid, now)) continue;
+    await db.batch(ids.map(id => db.prepare('UPDATE reminders SET fired_at = ? WHERE id = ?').bind(now, id)));
+    pushed += await pushAll(db, uid, subject);
+  }
+  return { due: results.length, pushed };
 }
 
-// What the service worker shows after a push: reminders fired in the last 15 minutes and not dismissed.
-export async function pendingForPush(db, now = Date.now()) {
-  const { results } = await db.prepare(`SELECT * FROM reminders WHERE done_at IS NULL AND fired_at > ? ORDER BY due_at`).bind(now - 15 * MIN).all();
+// What the service worker shows after a push: this person's reminders fired in the last 15 minutes and not dismissed.
+export async function pendingForPush(db, uid, now = Date.now()) {
+  const { results } = await db.prepare(`SELECT * FROM reminders WHERE user_id = ? AND done_at IS NULL AND fired_at > ? ORDER BY due_at`).bind(uid, now - 15 * MIN).all();
   return results.map(row);
 }

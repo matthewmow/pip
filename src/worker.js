@@ -6,6 +6,7 @@ import {
   listMemory, addFact, editFact, deleteFact, deleteConversation, forgetEverything,
 } from './memory.js';
 import { authorize } from './auth.js';
+import { resolveUser, listMembers, addMember, removeMember, validEmail } from './people.js';
 import {
   cleanRequests, applyRequests, upcomingForPrompt, remindersPrompt, listReminders, updateReminder, deleteReminder,
   addReminder, resolveDue, cleanText, checkIn, vapidKeys, saveSubscription, removeSubscription, pushAll, pushDue, pendingForPush,
@@ -319,6 +320,17 @@ function webSearchTool(env, cf = {}, tz = 'UTC') {
 }
 
 const unauthorized = auth => json({ error: 'unauthorized', signIn: auth.mode === 'access' }, 401);
+
+// Who is this? Signed in (or token) and, with Access, the owner or someone they invited.
+// Returns { error: Response } or { auth, uid, owner, email, name }.
+async function whoIs(request, env) {
+  const auth = await authorize(request, env);
+  if (!auth.ok) return { error: unauthorized(auth) };
+  let user = null;
+  try { user = await resolveUser(auth, env, env.DB); } catch (err) { console.error('member lookup failed:', err); }
+  if (!user) return { error: json({ error: 'not_invited', email: auth.email || null }, 403) };
+  return { auth, ...user };
+}
 const later = (ctx, promise) => {
   const p = promise.catch(err => console.error('background task failed:', err));
   if (ctx?.waitUntil) ctx.waitUntil(p);
@@ -326,16 +338,24 @@ const later = (ctx, promise) => {
 };
 
 // After a reply: store the exchange, then summarize any conversations that have gone quiet.
-async function remember(env, convId, userText, reply) {
+async function remember(env, uid, convId, userText, reply) {
   if (!env.DB || !convId) return;
-  await saveTurn(env.DB, convId, userText, reply);
-  for (const id of await staleConversations(env.DB, Date.now(), convId)) await summarize(env.DB, id, toolCaller(env));
+  await saveTurn(env.DB, uid, convId, userText, reply);
+  for (const c of await staleConversations(env.DB, Date.now(), convId)) await summarize(env.DB, c.user_id, c.id, toolCaller(env));
 }
 
 async function chat(request, env, ctx) {
   if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const uid = who.uid;
+  // A daily cap for invited people, so a shared Pip can't run up the owner's bill.
+  if (!who.owner && env.DB) {
+    const cap = Number(env.MEMBER_DAILY_CHATS) > 0 ? Number(env.MEMBER_DAILY_CHATS) : 150;
+    try {
+      if (await usageToday(env.DB, uid, 'chats') >= cap) return json({ error: 'daily_limit', message: "I've chatted a lot today! Let's pick this up tomorrow." }, 429);
+    } catch (err) { console.error('chat cap check failed:', err); }
+  }
   if (!env.ANTHROPIC_API_KEY) return json({ error: 'The Worker has no ANTHROPIC_API_KEY secret set.' }, 500);
 
   let body;
@@ -347,8 +367,8 @@ async function chat(request, env, ctx) {
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
   let memory = null, reminders = null;
   if (env.DB) {
-    try { memory = await loadMemory(env.DB, convId); } catch (err) { console.error('memory load failed:', err); }
-    try { reminders = await upcomingForPrompt(env.DB); } catch (err) { console.error('reminders load failed:', err); }
+    try { memory = await loadMemory(env.DB, uid, convId); } catch (err) { console.error('memory load failed:', err); }
+    try { reminders = await upcomingForPrompt(env.DB, uid); } catch (err) { console.error('reminders load failed:', err); }
   }
 
   const stream = body.stream === true;
@@ -376,11 +396,14 @@ async function chat(request, env, ctx) {
   }
 
   const userText = messages[messages.length - 1].content;
-  const done = reply => later(ctx, remember(env, convId, userText, reply));
+  const done = reply => {
+    later(ctx, remember(env, uid, convId, userText, reply));
+    if (env.DB && !who.owner) later(ctx, addUsage(env.DB, uid, 'chats', 1));
+  };
   // Reminders are saved before the reply finishes, so the browser can show them straight away.
   const setReminders = async reply => {
     if (!reply.requests || !env.DB) return {};
-    try { return await applyRequests(env.DB, reply.requests, tz); }
+    try { return await applyRequests(env.DB, uid, reply.requests, tz); }
     catch (err) { console.error('reminder save failed:', err); return {}; }
   };
   if (stream) return streamToBrowser(res, done, setReminders);
@@ -393,34 +416,35 @@ async function chat(request, env, ctx) {
 
 // ---------- /api/memory: the owner's view of what Pip remembers ----------
 async function memoryApi(request, env, ctx, path) {
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const uid = who.uid;
   if (!env.DB) return json({ error: 'Memory is not set up on this Worker.' }, 503);
   const db = env.DB, method = request.method;
   const body = ['POST', 'PATCH'].includes(method) ? await request.json().catch(() => ({})) : {};
   let m;
 
-  if (path === '/api/memory' && method === 'GET') return json(await listMemory(db));
-  if (path === '/api/memory' && method === 'DELETE') { await forgetEverything(db); return json({ ok: true }); }
+  if (path === '/api/memory' && method === 'GET') return json(await listMemory(db, uid));
+  if (path === '/api/memory' && method === 'DELETE') { await forgetEverything(db, uid); return json({ ok: true }); }
   if (path === '/api/memory/end' && method === 'POST') {
     // The browser says a conversation is over: summarize it now rather than waiting for it to go stale.
-    if (validConversationId(body.conversationId)) later(ctx, summarize(db, body.conversationId, toolCaller(env)));
+    if (validConversationId(body.conversationId)) later(ctx, summarize(db, uid, body.conversationId, toolCaller(env)));
     return json({ ok: true });
   }
   if (path === '/api/memory/facts' && method === 'POST') {
-    const fact = await addFact(db, body.text);
+    const fact = await addFact(db, uid, body.text);
     return fact ? json(fact, 201) : json({ error: 'Fact text is required.' }, 400);
   }
   if ((m = path.match(/^\/api\/memory\/facts\/(\d+)$/))) {
     const id = Number(m[1]);
-    if (method === 'DELETE') { await deleteFact(db, id); return json({ ok: true }); }
+    if (method === 'DELETE') { await deleteFact(db, uid, id); return json({ ok: true }); }
     if (method === 'PATCH') {
-      const fact = await editFact(db, id, body.text);
+      const fact = await editFact(db, uid, id, body.text);
       return fact ? json(fact) : json({ error: 'Not found, or empty text.' }, 404);
     }
   }
   if ((m = path.match(/^\/api\/memory\/conversations\/([\w-]{8,64})$/)) && method === 'DELETE') {
-    await deleteConversation(db, m[1]);
+    await deleteConversation(db, uid, m[1]);
     return json({ ok: true });
   }
   return json({ error: 'Not found' }, 404);
@@ -428,18 +452,19 @@ async function memoryApi(request, env, ctx, path) {
 
 // ---------- /api/settings: settings that follow the owner to every device ----------
 async function settingsApi(request, env) {
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
-  const user = { mode: auth.mode, email: auth.email };
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const { uid } = who;
+  const user = { mode: who.auth.mode, email: who.email, owner: who.owner, name: who.name };
   if (request.method === 'GET') {
     if (!env.DB) return json({ settings: {}, synced: false, user });
-    try { return json({ settings: await getSettings(env.DB), synced: true, user }); }
+    try { return json({ settings: await getSettings(env.DB, uid), synced: true, user }); }
     catch (err) { console.error('settings load failed:', err); return json({ settings: {}, synced: false, user }); }
   }
   if (request.method === 'PUT') {
     if (!env.DB) return json({ error: 'Settings sync needs the D1 database.' }, 503);
     const body = await request.json().catch(() => null);
-    const out = await putSettings(env.DB, body?.settings);
+    const out = await putSettings(env.DB, uid, body?.settings);
     return out.error ? json({ error: out.error }, 400) : json({ settings: out.settings, synced: true, user });
   }
   return json({ error: 'Use GET or PUT' }, 405);
@@ -450,46 +475,69 @@ async function settingsApi(request, env) {
 // POST /api/reminders { text, at | inMinutes, timezone }   add by hand
 // PATCH /api/reminders/:id { done | fired | snoozeMinutes }   DELETE /api/reminders/:id
 async function remindersApi(request, env, path) {
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const { uid } = who;
   if (!env.DB) return json({ error: 'Reminders need the D1 database.' }, 503);
   const db = env.DB, url = new URL(request.url);
   const id = Number(path.split('/')[3]);
   if (path === '/api/reminders' && request.method === 'GET') {
-    if (url.searchParams.get('visible') === '1') await checkIn(db, url.searchParams.get('device'));
-    return json({ reminders: await listReminders(db), now: Date.now() });
+    if (url.searchParams.get('visible') === '1') await checkIn(db, uid, url.searchParams.get('device'));
+    return json({ reminders: await listReminders(db, uid), now: Date.now() });
   }
   if (path === '/api/reminders' && request.method === 'POST') {
     const body = await request.json().catch(() => ({}));
     const text = cleanText(body.text);
     const dueAt = resolveDue({ in_minutes: body.inMinutes, at: body.at }, typeof body.timezone === 'string' ? body.timezone : 'UTC');
     if (!text || !dueAt) return json({ error: 'Send text and a future time.' }, 400);
-    return json({ reminder: await addReminder(db, { text, dueAt }) });
+    return json({ reminder: await addReminder(db, uid, { text, dueAt }) });
   }
   if (Number.isInteger(id) && id > 0 && request.method === 'PATCH') {
-    const r = await updateReminder(db, id, (await request.json().catch(() => ({}))) || {});
+    const r = await updateReminder(db, uid, id, (await request.json().catch(() => ({}))) || {});
     return r ? json({ reminder: r }) : json({ error: 'Nothing to change.' }, 400);
   }
-  if (Number.isInteger(id) && id > 0 && request.method === 'DELETE') { await deleteReminder(db, id); return json({ ok: true }); }
+  if (Number.isInteger(id) && id > 0 && request.method === 'DELETE') { await deleteReminder(db, uid, id); return json({ ok: true }); }
   return json({ error: 'Not found' }, 404);
 }
 
 async function pushApi(request, env, path) {
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const { uid } = who;
   if (!env.DB) return json({ error: 'Notifications need the D1 database.' }, 503);
   const db = env.DB;
   if (path === '/api/push/key') return json({ publicKey: (await vapidKeys(db)).publicKey });
   if (path === '/api/push/subscribe') {
     const body = await request.json().catch(() => ({}));
     const endpoint = body?.subscription?.endpoint || body?.endpoint;
-    if (request.method === 'POST') return (await saveSubscription(db, endpoint)) ? json({ ok: true }) : json({ error: 'Bad subscription.' }, 400);
+    if (request.method === 'POST') return (await saveSubscription(db, uid, endpoint)) ? json({ ok: true }) : json({ error: 'Bad subscription.' }, 400);
     if (request.method === 'DELETE') { await removeSubscription(db, endpoint); return json({ ok: true }); }
   }
-  if (path === '/api/push/pending') return json({ reminders: await pendingForPush(db) });
+  if (path === '/api/push/pending') return json({ reminders: await pendingForPush(db, uid) });
   if (path === '/api/push/test' && request.method === 'POST') {
-    await addReminder(db, { text: 'Test notification from Pip', dueAt: Date.now() - 1000 }).then(r => updateReminder(db, r.id, { fired: true }));
-    return json({ sent: await pushAll(db, env.PUSH_SUBJECT) });
+    await addReminder(db, uid, { text: 'Test notification from Pip', dueAt: Date.now() - 1000 }).then(r => updateReminder(db, uid, r.id, { fired: true }));
+    return json({ sent: await pushAll(db, uid, env.PUSH_SUBJECT) });
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
+// ---------- /api/people: the owner invites people to have their own Pip ----------
+// GET list · POST { email, name } · DELETE /api/people/<email>?keep=1 (keep their data)
+async function peopleApi(request, env, path) {
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  if (!who.owner) return json({ error: 'Only the owner can manage people.' }, 403);
+  if (!env.DB) return json({ error: 'People need the D1 database.' }, 503);
+  if (path === '/api/people' && request.method === 'GET') return json({ members: await listMembers(env.DB) });
+  if (path === '/api/people' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const m = await addMember(env.DB, body.email, body.name);
+    return m ? json({ member: m }, 201) : json({ error: 'That doesn\'t look like an email address.' }, 400);
+  }
+  const email = decodeURIComponent(path.slice('/api/people/'.length));
+  if (request.method === 'DELETE' && validEmail(email.toLowerCase())) {
+    await removeMember(env.DB, email, { forget: new URL(request.url).searchParams.get('keep') !== '1' });
+    return json({ ok: true });
   }
   return json({ error: 'Not found' }, 404);
 }
@@ -499,8 +547,9 @@ async function pushApi(request, env, path) {
 // falls back to its own voice in both cases.
 async function ttsApi(request, env, ctx) {
   if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
-  const auth = await authorize(request, env);
-  if (!auth.ok) return unauthorized(auth);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const { uid } = who;
   if (!ttsEnabled(env)) return json({ error: 'Hosted voice is off.' }, 503);
 
   const body = await request.json().catch(() => ({}));
@@ -511,7 +560,7 @@ async function ttsApi(request, env, ctx) {
 
   if (env.DB) {
     try {
-      if (await usageToday(env.DB, 'tts_chars') + text.length > dailyCap(env)) {
+      if (await usageToday(env.DB, uid, 'tts_chars') + text.length > dailyCap(env)) {
         return json({ error: 'Daily voice limit reached.' }, 429);
       }
     } catch (err) { console.error('usage check failed:', err); }
@@ -520,7 +569,7 @@ async function ttsApi(request, env, ctx) {
   let audio;
   try { audio = await synthesize(env, text, speaker); }
   catch (err) { console.error('TTS failed:', err); return json({ error: 'Voice service error.' }, 502); }
-  if (env.DB) later(ctx, addUsage(env.DB, 'tts_chars', text.length));
+  if (env.DB) later(ctx, addUsage(env.DB, uid, 'tts_chars', text.length));
   return new Response(audio, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
 }
 
@@ -533,6 +582,7 @@ export default {
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
     if (pathname.startsWith('/api/push/')) return pushApi(request, env, pathname);
+    if (pathname === '/api/people' || pathname.startsWith('/api/people/')) return peopleApi(request, env, pathname);
     if (pathname === '/api/health') {
       return json({
         ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,

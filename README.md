@@ -101,6 +101,7 @@ public/
   styles.css
 src/worker.js  static files + /api/chat (streaming) + /api/memory + /api/settings + /api/tts + /api/health
 src/auth.js    Cloudflare Access JWT check (and the ACCESS_TOKEN fallback)
+src/people.js  who's talking: owner or invited member; invite and remove
 src/settings.js synced settings and daily usage counters in D1
 src/tts.js     hosted voice: Aura speakers, limits, Workers AI call
 src/reminders.js reminders, timers, presence, payload-less web push (VAPID) and the cron
@@ -118,6 +119,10 @@ Between conversations Pip has a life of its own (`public/personality.js`): it pe
 The first time Pip runs it starts asleep. Tap to wake it, and it introduces itself and asks a few questions about you, saving the answers to memory. "Get to know me again" in ⚙ settings runs it again.
 
 Try every behaviour from the test tray (☰ → Behaviours). Add `?life=fast` to the URL to run the idle clock ten times faster.
+
+## More people
+
+Each person who signs in gets their own Pip, with its own memory, settings, voice and reminders. The owner (`OWNER_EMAIL` in `wrangler.jsonc`) invites people by email under ⚙ settings → People, and can remove them (which deletes their Pip's data). Invited people have a daily chat cap (`MEMBER_DAILY_CHATS`, default 150). They also need to get past Cloudflare Access: add their email to the Access policy, or allow any emailed-code sign-in and let Pip's invite list decide.
 
 ## Reminders and timers
 

@@ -18,7 +18,8 @@ const store = {
 // synced key -> local key. Local '' means "default" (absent on the server).
 const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges' };
 let synced = false;            // true once the server's settings have loaded
-let account = { mode: 'open', email: null };
+let account = { mode: 'open', email: null, owner: true, name: '' };
+let notInvited = false;
 
 const face = createFace($('face'), {
   bottomInset: () => bottom.offsetHeight * 0.9,
@@ -83,9 +84,17 @@ fetch('/api/health').then(r => r.json()).then(d => {
 async function loadSyncedSettings() {
   try {
     const res = await fetch('/api/settings', { headers: authHeaders() });
+    if (res.status === 403) {
+      const d = await res.json().catch(() => ({}));
+      if (d.error === 'not_invited') return showNotInvited(d.email);
+    }
     if (!res.ok) return;
     const d = await res.json();
-    account = { mode: d.user?.mode || account.mode, email: d.user?.email || null };
+    account = { mode: d.user?.mode || account.mode, email: d.user?.email || null, owner: d.user?.owner !== false, name: d.user?.name || '' };
+    // Someone else signed in on this browser: start fresh rather than carry over the last person's chat.
+    const who = account.email || 'owner';
+    if (store.get('rf_user') && store.get('rf_user') !== who) { history = []; store.set('rf_onboarded', ''); }
+    store.set('rf_user', who);
     if (!d.synced) return;
     synced = true;
     for (const [key, local] of Object.entries(SYNCED)) {
@@ -95,6 +104,15 @@ async function loadSyncedSettings() {
     applyColor(store.get('rf_color') || 'cyan');
     configureVoice();
   } catch { /* offline or signed out: keep the local copy */ }
+}
+
+// Signed in, but the owner hasn't invited this email yet: say so, and keep Pip quiet.
+function showNotInvited(email) {
+  notInvited = true;
+  $('chat').classList.add('locked');
+  life.stop();
+  face.set('curious');
+  showCaption(`Hi! I'm Pip. You're signed in as ${email || 'someone new'}, but we haven't been introduced. Ask the person who set me up to invite you, then reload.`, false, true);
 }
 
 // Push this device's copy of the synced settings to the Worker. Returns true if it stuck.
@@ -298,6 +316,14 @@ async function send(text) {
       showCaption(data.signIn ? 'Your sign-in ran out. Reload the page to sign in again.' : 'I need the access token first. Tap ⚙ to add it.', true);
       return;
     }
+    if (res.status === 429) {
+      const data = await res.json().catch(() => ({}));
+      history.pop();
+      face.set('sleepy');
+      showCaption(data.message || "I need a rest. Let's talk again tomorrow!");
+      return;
+    }
+    if (res.status === 403) { history.pop(); showNotInvited(account.email); return; }
     if (!res.ok) {
       const data = await res.json().catch(() => ({}));
       throw new Error(data.error || `HTTP ${res.status}`);
@@ -487,7 +513,9 @@ function fillAccount() {
   const access = account.mode === 'access';
   $('tokenFields').hidden = access;
   $('accountFields').hidden = !access;
-  $('signedIn').textContent = account.email ? `Signed in as ${account.email}` : 'Signed in with Cloudflare Access';
+  $('signedIn').textContent = account.email ? `Signed in as ${account.name ? `${account.name} (${account.email})` : account.email}` : 'Signed in with Cloudflare Access';
+  $('peopleFields').hidden = !(access && account.owner && synced);
+  if (!$('peopleFields').hidden) loadPeople();
   $('syncNote').textContent = synced ? 'Personality, eye color, voice and speaking sync to all your devices.' : 'Settings are saved on this device only.';
 }
 
@@ -568,6 +596,39 @@ $('notifyTest').onclick = async () => {
 };
 if (!pushSupported()) $('notifyTest').hidden = true;
 
+// People (owner only): invite someone by email to have their own Pip, or remove them.
+async function loadPeople() {
+  try {
+    const d = await (await fetch('/api/people', { headers: authHeaders() })).json();
+    const ul = $('peopleList');
+    ul.replaceChildren();
+    for (const m of d.members || []) {
+      const li = document.createElement('li');
+      const label = document.createElement('span');
+      label.textContent = m.name ? `${m.name} · ${m.email}` : m.email;
+      const rm = document.createElement('button');
+      rm.type = 'button'; rm.textContent = 'Remove';
+      rm.onclick = async () => {
+        if (!confirm(`Remove ${m.name || m.email}? Their Pip, memory and reminders will be deleted.`)) return;
+        await fetch(`/api/people/${encodeURIComponent(m.email)}`, { method: 'DELETE', headers: authHeaders() });
+        loadPeople();
+      };
+      li.append(label, rm); ul.append(li);
+    }
+    if (!(d.members || []).length) { const li = document.createElement('li'); li.textContent = 'Just you so far.'; ul.append(li); }
+  } catch { $('peopleNote').textContent = "Couldn't load people."; }
+}
+$('addPerson').onclick = async () => {
+  const email = $('personEmail').value.trim(), name = $('personName').value.trim();
+  if (!email) return;
+  const res = await fetch('/api/people', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, name }) });
+  const d = await res.json().catch(() => ({}));
+  if (!res.ok) { $('peopleNote').textContent = d.error || "Couldn't add them."; return; }
+  $('personEmail').value = ''; $('personName').value = '';
+  $('peopleNote').textContent = `Invited ${d.member.name || d.member.email}. Send them this address: ${location.origin}`;
+  loadPeople();
+};
+
 $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
 $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); history = []; startGettingToKnow('again'); };
 
@@ -640,7 +701,7 @@ function firstWake() {
   setTimeout(() => { if (!busy && !mic) startGettingToKnow('first'); else saveSyncedSettings(); }, 1100);
 }
 function maybeFirstRun() {
-  if (store.get('rf_onboarded')) return false;
+  if (notInvited || store.get('rf_onboarded')) return false;
   pendingWake = true;
   life.sleepNow();
   showCaption('Tap me to wake me up.', false, true);
