@@ -50,11 +50,11 @@ Done when: it remembers yesterday's conversation without me repeating it, and I 
 Goal: the same Pip, with the same voice, on my personal phone, the dedicated Pip phone, the laptop and any browser. Suggested order: sign-in, then settings sync, then the hosted voice. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
 
 Cloudflare dashboard (me, about 15 minutes):
-- [ ] Zero Trust: pick a team name (free plan covers under 50 users)
-- [ ] Login methods: add One-time PIN (email code), optionally Google
-- [ ] Protect Pip with an Access application: the Worker's Cloudflare Access option on its workers.dev URL, or a self-hosted app on a custom domain
-- [ ] Policy: allow only my email; long session (for example 1 month) so the dedicated phone stays signed in
-- [ ] Copy the application's AUD tag and the team domain into `POLICY_AUD` and `TEAM_DOMAIN` in `wrangler.jsonc`
+- [x] Zero Trust: pick a team name (free plan covers under 50 users) — using the existing saltmarshai team
+- [x] Login methods: Cloudflare account members policy (existing)
+- [x] Protect Pip with an Access application: the Worker's Cloudflare Access option on its workers.dev URL, or a self-hosted app on a custom domain
+- [x] Policy: allow only my email; long session (for example 1 month) so the dedicated phone stays signed in
+- [x] Copy the application's AUD tag and the team domain into `POLICY_AUD` and `TEAM_DOMAIN` in `wrangler.jsonc`
 
 Code (Claude Code):
 - [x] Worker verifies the `Cf-Access-Jwt-Assertion` header on `/api/*` (signature against the team's `/cdn-cgi/access/certs`, plus `aud` and expiry). Keep `ACCESS_TOKEN` as a fallback until every device has switched, then remove it

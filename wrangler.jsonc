@@ -27,8 +27,8 @@
     "MODEL": "claude-haiku-5-5",
     "ROBOT_NAME": "Pip",
     // Cloudflare Access sign-in (see README). Not secret. Leave empty to use ACCESS_TOKEN instead.
-    "POLICY_AUD": "",
-    "TEAM_DOMAIN": "",
+    "POLICY_AUD": "f88b9de2e7c90854cf9edef43f123133375963b1ebf6026c7fab749d4f5baa07",
+    "TEAM_DOMAIN": "https://saltmarshai.cloudflareaccess.com",
     // Hosted voice: characters per UTC day before falling back to browser voices. "TTS": "off" disables it.
     "TTS_DAILY_CHARS": "30000"
   }
