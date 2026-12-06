@@ -214,6 +214,19 @@ export function youtubeId(url) {
   return m ? m[1] : null;
 }
 
+// Check a video exists and allows embedding (YouTube's oEmbed answers 401/404 when it doesn't), and
+// get its real title. Returns { id, title } or null. Never throws.
+export async function checkYoutube(video, fetchFn = fetch) {
+  if (!video?.id) return null;
+  try {
+    const res = await fetchFn(`https://www.youtube.com/oembed?format=json&url=${encodeURIComponent(`https://www.youtube.com/watch?v=${video.id}`)}`,
+      { cf: { cacheTtl: 3600, cacheEverything: true }, signal: AbortSignal.timeout?.(2500) });
+    if (!res.ok) return null;
+    const d = await res.json();
+    return { id: video.id, title: String(d.title || video.title || '').slice(0, 100) };
+  } catch { return video; } // can't tell (network hiccup): let the player try
+}
+
 // Full reply, including memory fields the browser never needs to see.
 export function parseReply(data) {
   const blocks = Array.isArray(data?.content) ? data.content : [];
@@ -479,11 +492,17 @@ async function chat(request, env, ctx) {
     later(ctx, remember(env, uid, convId, userText, reply, { profile, onboarding }));
     if (env.DB && !who.owner) later(ctx, addUsage(env.DB, uid, 'chats', 1));
   };
-  // Reminders are saved before the reply finishes, so the browser can show them straight away.
+  // Before the reply finishes: save reminders (so the browser can show them straight away) and
+  // make sure a video Claude picked actually exists and can be embedded.
   const setReminders = async reply => {
-    if (!reply.requests || !env.DB) return {};
-    try { return await applyRequests(env.DB, uid, reply.requests, tz, Date.now(), profile); }
-    catch (err) { console.error('reminder save failed:', err); return {}; }
+    const extra = {};
+    if (reply.video) {
+      const ok = await checkYoutube(reply.video);
+      if (ok) extra.video = ok; else { extra.video = null; extra.videoMissing = true; }
+    }
+    if (!reply.requests || !env.DB) return extra;
+    try { return { ...extra, ...(await applyRequests(env.DB, uid, reply.requests, tz, Date.now(), profile)) }; }
+    catch (err) { console.error('reminder save failed:', err); return extra; }
   };
   if (stream) return streamToBrowser(res, done, setReminders);
 
