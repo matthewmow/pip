@@ -24,7 +24,7 @@ Done when: I can type to it on my phone and the replies and faces feel like one 
 
 ### M3 — Voice
 - [x] First pass with browser speech (`public/voice.js`): Web Speech recognition in, `speechSynthesis` out, voice picker in settings
-- [ ] Decide whether browser speech is good enough or move to Whisper / Deepgram (in) and a hosted voice (out) via the Worker
+- [ ] Speech out: hosted voice via Workers AI Deepgram Aura (planned in M4b). Speech in: decide later whether browser recognition is good enough or move to Deepgram Nova-3 on Workers AI via the Worker
 - [x] Push-to-talk (hold the mic button or hold the face), `listening` face while the mic is open
 - [ ] Test voice on the real device (iOS Safari is the shakiest for recognition)
 - [x] Stream Claude's reply and start speaking at the first sentence to cut lag (first sentence in ~0.6–0.8 s locally; face changes as soon as the emotion streams in)
@@ -46,8 +46,8 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
-### M4b — One Pip everywhere (sign-in and settings sync) ⏭ next, on the Windows machine
-Goal: the same Pip on my personal phone, the dedicated Pip phone, the laptop and any browser. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
+### M4b — One Pip everywhere (sign-in, settings sync, one voice) ⏭ next, on the Windows machine
+Goal: the same Pip, with the same voice, on my personal phone, the dedicated Pip phone, the laptop and any browser. Suggested order: sign-in, then settings sync, then the hosted voice. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
 
 Cloudflare dashboard (me, about 15 minutes):
 - [ ] Zero Trust: pick a team name (free plan covers under 50 users)
@@ -59,17 +59,30 @@ Cloudflare dashboard (me, about 15 minutes):
 Code (Claude Code):
 - [ ] Worker verifies the `Cf-Access-Jwt-Assertion` header on `/api/*` (signature against the team's `/cdn-cgi/access/certs`, plus `aud` and expiry). Keep `ACCESS_TOKEN` as a fallback until every device has switched, then remove it
 - [ ] Settings in D1: new numbered migration with a `settings` table (key, value, updated_at); `GET` / `PUT /api/settings`; app loads settings at start and saves on change; works when `env.DB` is absent
-- [ ] Synced everywhere: personality, eye colour, speak replies. Stays per device (browser storage): voice (each device has different system voices) and, later, the default home/work profile (M6)
+- [ ] Synced everywhere: personality, eye colour, speak replies, hosted voice choice. Stays per device (browser storage): the browser fallback voice and, later, the default home/work profile (M6)
 - [ ] Settings sheet: drop the token field once Access is on; show the signed-in email and a sign-out link (`/cdn-cgi/access/logout`)
 - [ ] Optional: keep the active conversation on the server so a chat can continue on another device
 - [ ] Tests: JWT accepted and rejected (mocked keys), settings round trip, no-DB fallback
 - [ ] README: Access setup steps
 
+One voice everywhere (hosted voice through the Worker):
+- [ ] Add a Workers AI binding (`AI`) in `wrangler.jsonc`. No new account or API key; usage lands on the Cloudflare bill
+- [ ] `POST /api/tts` behind the same sign-in: text in, audio out via `@cf/deepgram/aura-2-en` ($0.03 per 1k characters; `@cf/deepgram/aura-1` is $0.015 if cost matters). Cap text length per request
+- [ ] Pick an Aura speaker per personality (or one for all), saved in synced settings
+- [ ] `public/voice.js`: a hosted speaker behind the existing `say` / `createSpeaker` / `stopSpeaking` / `unlock` API, so the app barely changes. Fetch audio sentence by sentence as the reply streams in, queue playback, prefetch the next sentence while the current one plays
+- [ ] Mouth sync from audio loudness (Web Audio analyser) instead of speech start/end; closes the M3 finer mouth sync item
+- [ ] Fallback to the browser voice if TTS fails or is switched off; handle the iOS first-tap audio unlock with the existing gestures
+- [ ] Cost guard: log characters per day; optional daily cap var
+- [ ] Optional, for M5: generate idle sounds (yawn, sigh, hiccup) once and cache them (R2 or KV) instead of paying per play
+- [ ] If Aura doesn't sound like Pip, try ElevenLabs (separate account and key as a Worker secret; ~$0.04–0.08 per 1k characters as of Nov 2026). Skip OpenAI gpt-4o-mini-tts: scheduled to retire Jan 6, 2027
+- [ ] Tests: `/api/tts` auth, length cap and error fallback with the AI binding mocked
+
 Try it:
 - [ ] Sign in on the laptop, personal phone and dedicated phone; change the personality on one and see it on the others
+- [ ] Pip sounds identical on all three, and starts talking within the ~1.5 s target
 - [ ] iPhone home-screen app: confirm the login redirect works there (if it's finicky, sign in through Safari first)
 
-Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory and settings.
+Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
 ### M5 — Personality engine (idle life)
 Pip should feel alive when nobody is talking to it. Suggested order: M4b → M5 → M6 → M7 → M8 → M9. M10 (hardware) is on hold.
