@@ -19,6 +19,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Change eye color or personality by asking ("make your eyes pink", "be snarky") | both | tool (`restyle`) | ✅ M6 |
 | Hold up a sign (scores, results, punchlines) | both | tool (`sign`) | ✅ M6 |
 | Busy mode | both | app | ✅ M6 |
+| Sound effects: hiccup, sneeze, bubble pop, yawn, boing, wink ting, page flip, fly buzz, swat, party horn, peekaboo, chiptune dance music, reminder chime, wake-word ding, boop on tap (synthesized, no files; toggle per profile; off in busy/privacy and quiet hours) | both | app | ✅ |
 | Privacy mode | both | app | ✅ M6 |
 | Fortune or fun fact of the day | both | prompt | ✅ M6 |
 | Quick trivia (score on the sign) | both | prompt | ✅ M6 |
@@ -35,6 +36,8 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Photo booth | both | app | M11 (needs M8) |
 | "What am I holding?" | both | tool | M8 |
 | Calendar awareness | work | tool | M9 |
+
+Test tools (expression and behaviour tray, number-key shortcuts) show only for the owner, not invited testers.
 
 Ideas for later: let each skill be switched on or off in settings, and show "what can you do?" as a little skills card.
 

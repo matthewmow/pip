@@ -4,6 +4,7 @@ import * as voice from './voice.js';
 import { createLife } from './personality.js';
 import { createReminders, enablePush, disablePush, pushState, pushSupported } from './reminders.js';
 import { createWake, wakeSupported } from './wake.js';
+import { createSounds } from './sounds.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -17,7 +18,7 @@ const store = {
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
 // synced key -> local key. Local '' means "default" (absent on the server).
-const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges', brain: 'rf_brain' };
+const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges', brain: 'rf_brain', sounds: 'rf_sounds' };
 // Home or work: chosen per device. The Worker keeps memory, reminders and some settings per profile.
 const profile = () => (store.get('rf_profile') === 'work' ? 'work' : 'home');
 // Busy (headphones, quiet) and privacy (mic off, asleep) are per device too.
@@ -34,6 +35,37 @@ const face = createFace($('face'), {
 window.face = face; // handy for poking at it from the browser console
 face.setMouthSource(voice.level); // with the hosted voice, the mouth follows the words
 
+// ---------- sound effects ----------
+// Synthesized in the browser (sounds.js). Off with the setting, in busy and privacy modes, and
+// during quiet hours unless someone's just been playing with Pip.
+let lastTouch = 0;
+const sfx = createSounds({
+  allowed: () => store.get('rf_sounds') !== 'off' && !dnd && !priv && document.visibilityState === 'visible' &&
+    (Date.now() - lastTouch < 120000 || (new Date().getHours() >= 7 && new Date().getHours() < 22)),
+});
+window.sfx = sfx;
+// The face doesn't know about sound; hook its building blocks so every behaviour gets sound for free.
+{
+  const hook = (name, after) => { const orig = face[name]; face[name] = (...a) => { const r = orig(...a); try { after(...a); } catch { /* never break the face for a sound */ } return r; }; };
+  let music = null, buzz = null, gumTimer = null;
+  const stopMusic = () => { music?.(); music = null; };
+  hook('fx', n => sfx.play({ hiccup: 'hiccup', sneeze: 'sneeze', jolt: 'boing', shiver: 'brr' }[n]));
+  hook('gum', () => { clearTimeout(gumTimer); gumTimer = setTimeout(() => sfx.play('pop'), 2600 * 0.85); });
+  hook('wink', () => sfx.play('ting'));
+  hook('flipPage', () => sfx.play('page'));
+  hook('gesture', kind => { if (kind === 'swat') setTimeout(() => sfx.play('swat'), 350); });
+  hook('pose', name => {
+    if (name === 'yawn') sfx.play('yawn');
+    if (name === 'dance') music ??= sfx.loop('dance'); else stopMusic();
+  });
+  hook('prop', (name, on = true) => { if (name === 'partyhat' && on) sfx.play('horn'); });
+  hook('fly', on => { if (on) buzz ??= sfx.loop('buzz'); else { buzz?.(); buzz = null; } });
+  hook('hide', amount => { if (amount === 0) sfx.play('peek'); });
+  hook('reset', () => { stopMusic(); buzz?.(); buzz = null; clearTimeout(gumTimer); });
+}
+addEventListener('pointerdown', () => sfx.unlock(), { capture: true });
+addEventListener('keydown', () => sfx.unlock(), { capture: true });
+
 // Pip's life between conversations (idle behaviours, boredom, naps). ?life=fast speeds it up 10x for testing.
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
@@ -46,6 +78,7 @@ window.life = life; // life.perform('dance') from the console
 // what it was up to, so Claude can mention it ("You woke me up!").
 let heldActivity = null, pendingWake = false;
 function touch() {
+  lastTouch = Date.now();
   if (priv) { showCaption('Shh, privacy mode. Tap the eye button up top to wake me.'); return false; }
   const a = life.recentActivity();
   if (a) heldActivity = a;
@@ -97,6 +130,7 @@ async function loadSyncedSettings() {
     if (!res.ok) return;
     const d = await res.json();
     account = { mode: d.user?.mode || account.mode, email: d.user?.email || null, owner: d.user?.owner !== false, name: d.user?.name || '' };
+    showTestTools();
     if (d.profile && d.profile !== profile()) return; // the mode changed while this was loading
     // Someone else signed in on this browser: start fresh rather than carry over the last person's chat.
     const who = account.email || 'owner';
@@ -116,6 +150,7 @@ async function loadSyncedSettings() {
 // Signed in, but the owner hasn't invited this email yet: say so, and keep Pip quiet.
 function showNotInvited(email) {
   notInvited = true;
+  showTestTools();
   $('chat').classList.add('locked');
   life.stop();
   face.set('curious');
@@ -211,7 +246,7 @@ function maybeRing() {
   const line = isTimer ? (r.focus ? 'Break time! Nice focus session.' : `Time's up! ${r.text}.`) : `Hey! Reminder: ${r.text}.`;
   focusing = false; face.prop('headphones', dnd); countdownShown = false;
   face.sign(title);
-  if (!quiet) { face.set(isTimer ? 'happy' : 'surprised'); life.perform(isTimer && r.focus ? 'celebrate' : 'wave'); }
+  if (!quiet) { sfx.play('chime'); face.set(isTimer ? 'happy' : 'surprised'); life.perform(isTimer && r.focus ? 'celebrate' : 'wave'); }
   $('ringText').textContent = isTimer ? `${title} (${r.text})` : `Reminder: ${r.text}`;
   $('ringSnooze').hidden = isTimer;
   ringbar.hidden = false;
@@ -487,9 +522,10 @@ setInterval(() => {
 
 function heardWake() {
   if (!wakeWanted()) return;
+  sfx.play('ding');
   face.fx('jolt');
   showCaption('Yes?');
-  startListening({ auto: true });
+  setTimeout(() => startListening({ auto: true }), 250); // after the ding, so it isn't heard as speech
 }
 
 // A loud bang nearby: a little startle (on-device, no AI).
@@ -591,6 +627,7 @@ let holdTimer = null;
 const canvas = $('face');
 canvas.addEventListener('pointerdown', ev => {
   voice.unlock();
+  if (!priv) sfx.play('boop');
   touch();
   if (!voice.canListen) return;
   canvas.setPointerCapture(ev.pointerId);
@@ -689,6 +726,7 @@ function fillSheet() {
   $('token').value = store.get('rf_token');
   speakReplies.checked = store.get('rf_speak') !== 'off';
   $('nudges').checked = store.get('rf_nudges') === 'on';
+  $('sounds').checked = store.get('rf_sounds') !== 'off';
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -707,6 +745,7 @@ $('settingsForm').addEventListener('submit', async ev => {
   store.set('rf_speak', speakReplies.checked ? '' : 'off');
   if ($('nudges').checked && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); // first nudge in 75 min
   store.set('rf_nudges', $('nudges').checked ? 'on' : '');
+  store.set('rf_sounds', $('sounds').checked ? '' : 'off');
   const v = voiceSel.value || '';
   if (v.startsWith('aura:')) store.set('rf_voicemode', v === `aura:${tts.defaultSpeaker}` ? '' : v);
   else if (v.startsWith('device:')) { store.set('rf_voicemode', tts.on ? 'device' : ''); store.set('rf_voice', v.slice(7)); }
@@ -801,7 +840,13 @@ $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.
 $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); history = []; startGettingToKnow('again'); };
 
 // ---------- test controls tray ----------
-$('trayBtn').onclick = () => tray.classList.toggle('hidden');
+// Only the owner sees the test tools (expressions, behaviours, keyboard shortcuts), not invited testers.
+const testTools = () => account.owner && !notInvited;
+function showTestTools() {
+  $('trayBtn').hidden = !testTools();
+  if (!testTools()) tray.classList.add('hidden');
+}
+$('trayBtn').onclick = () => { if (testTools()) tray.classList.toggle('hidden'); };
 const chips = $('exprs');
 chips.innerHTML = EMOTIONS.map((n, i) =>
   `<button data-n="${n}" title="Key ${(i + 1) % 10}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('');
@@ -835,7 +880,7 @@ fsBtn.onclick = async () => {
 
 // Keyboard shortcuts, but never while typing.
 addEventListener('keydown', ev => {
-  if (ev.target.closest('input, textarea, select, #micBtn')) return;
+  if (!testTools() || ev.target.closest('input, textarea, select, #micBtn')) return;
   if (ev.key === ' ') { ev.preventDefault(); speakBtn.click(); return; }
   const i = ev.key === '0' ? 9 : parseInt(ev.key, 10) - 1;
   if (i >= 0 && i < EMOTIONS.length) { stopAuto(); face.set(EMOTIONS[i]); }
