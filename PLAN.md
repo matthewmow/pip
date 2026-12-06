@@ -87,7 +87,7 @@ Try it (checked live in the desktop browser: sign-in, synced settings and the Au
 Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
 ### M5 — Personality engine (idle life) ✅ built Dec 6, 2026
-Pip should feel alive when nobody is talking to it. Suggested order: M5b → M6 → M7 → M8 → M9 → M11 (M4b and M5 done). M10 (hardware) is on hold.
+Pip should feel alive when nobody is talking to it. Suggested order: M6 → M7 → M8 → M9 → M11 (M4b, M5 and M5b done). M10 (hardware) is on hold.
 
 Engine:
 - [x] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
@@ -119,17 +119,19 @@ Behaviours:
 
 Done when: left alone for an afternoon, Pip is entertaining to glance at and never feels repetitive.
 
-### M5b — Reminders, timers and signs
-- [ ] `remind` field on `express` (text plus due time); new numbered migration with a `reminders` table (id, text, due_at in UTC, created_at, done_at)
-- [ ] Claude resolves "in 20 minutes", "at 3", "tomorrow morning" from the owner's local time already in the prompt, and confirms back ("Got it, 3 pm")
-- [ ] When due on an open screen: Pip waves, holds up a sign with the reminder and says it; snooze or done by voice or tap
-- [ ] Cloudflare Cron Trigger checks for due reminders every minute; if no Pip screen is active (page heartbeat), send a Web Push notification to my phone (iOS supports web push for home-screen web apps; needs VAPID keys, a service worker and a permission prompt)
-- [ ] Timers: "25-minute focus timer" — Pomodoro buddy with headphones on, countdown sign, a little celebration at the break
-- [ ] Nudges (opt-in, silent in busy mode): stand up, drink water; "meeting in 5" once M9 lands
-- [ ] View, edit and delete reminders (a section on `/memory` or a `/reminders` page)
-- [ ] Sign prop from M5: a little sign Pip holds up with short text — reminders, timers, scores, do-not-disturb, jokes
+### M5b — Reminders, timers and signs ✅ built Dec 6, 2026
+- [x] `remind` field on `express` (text plus due time); new numbered migration with a `reminders` table (id, text, due_at in UTC, created_at, done_at)
+- [x] Claude resolves "in 20 minutes", "at 3", "tomorrow morning" from the owner's local time already in the prompt, and confirms back ("Got it, 3 pm")
+- [x] When due on an open screen: Pip waves, holds up a sign with the reminder and says it; snooze or done by voice or tap
+- [x] Cloudflare Cron Trigger checks for due reminders every minute; if no Pip screen is active (page heartbeat), send a Web Push notification. Pushes carry no payload (VAPID only, keys generated on first use and kept in D1); the service worker fetches the text. On iPhone, add Pip to the Home Screen first, then turn on notifications in settings
+- [ ] Turn on notifications on my phone and try a real push (needs the Home Screen app on iPhone)
+- [x] Timers: "25-minute focus timer" — Pomodoro buddy with headphones on, countdown sign, a little celebration at the break
+- [x] Nudges (opt-in, silent in busy mode): stand up, drink water; "meeting in 5" once M9 lands
+- [x] View and delete reminders on the `/memory` page (editing: ask Pip)
+- [x] Sign prop from M5: a little sign Pip holds up with short text — reminders, timers, scores, do-not-disturb, jokes
 - [ ] Reminders scoped per profile once M6 lands
-- [ ] Tests: storage, cron firing and push fallback with mocks
+- [x] App icon, name and manifest, so Install app / Add to Home Screen gives a proper Pip icon
+- [x] Tests: storage, cron firing and push fallback with mocks
 
 Done when: "Remind me at 3 to send the newsletter" gets a wave, a sign and a spoken nudge at 3, or a push notification if no Pip screen is open.
 

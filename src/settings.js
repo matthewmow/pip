@@ -12,6 +12,7 @@ const RULES = {
   voice: v => v === 'device' || (v.startsWith('aura:') && AURA_SPEAKERS.includes(v.slice(5))),
   // First-run "getting to know you": 'started' while Pip is asking, 'done' once it knows enough.
   onboarded: v => v === 'started' || v === 'done',
+  nudges: v => v === 'on' || v === 'off',
 };
 export const SETTING_KEYS = Object.keys(RULES);
 

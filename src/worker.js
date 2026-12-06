@@ -6,6 +6,10 @@ import {
   listMemory, addFact, editFact, deleteFact, deleteConversation, forgetEverything,
 } from './memory.js';
 import { authorize } from './auth.js';
+import {
+  cleanRequests, applyRequests, upcomingForPrompt, remindersPrompt, listReminders, updateReminder, deleteReminder,
+  addReminder, resolveDue, cleanText, checkIn, vapidKeys, saveSubscription, removeSubscription, pushAll, pushDue, pendingForPush,
+} from './reminders.js';
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 
@@ -64,7 +68,7 @@ const DEFAULT_PERSONALITY = 'playful';
 // What the face was doing just before a message, as the browser reports it ("reading a book about octopuses").
 export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'’-]/g, '').trim().slice(0, 100) : '');
 
-export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false } = {}) {
+export function systemPrompt(name, personality = DEFAULT_PERSONALITY, { memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false, reminders = null } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   let when;
   try { when = new Date(now).toLocaleString('en-US', { weekday: 'long', month: 'long', day: 'numeric', hour: 'numeric', minute: '2-digit', timeZone: tz }); }
@@ -84,7 +88,7 @@ It is ${when} where your owner is.${place ? ` They are probably near ${place} (f
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
 
 Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". A message in parentheses is a note from the app, not something they said. Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
-${memory ? '\n' + memoryPrompt(memory, tz) + '\n' : ''}
+${memory ? '\n' + memoryPrompt(memory, tz) + '\n' : ''}${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
 Answering questions:
 - You're a capable assistant as well as a companion. When asked a question, give the actual answer first, then any brief context. A question can take up to four or five sentences if it needs them.
 ${search ? `- You can search the web. Use it for anything current or specific you can't be sure of: weather, scores, schedules, odds, news, prices, opening hours, recent events. Don't search for chit-chat or things you already know well.
@@ -113,6 +117,15 @@ const EXPRESS_TOOL = {
       },
       act: { type: 'string', enum: ACTS, description: 'Optional little performance while speaking. Use sparingly.' },
       onboarded: { type: 'boolean', description: 'Only while getting to know your owner: true once you know enough to stop asking.' },
+      remind: {
+        type: 'object', description: 'Optional. Set a reminder. Give in_minutes or at (local time YYYY-MM-DDTHH:MM).',
+        properties: { text: { type: 'string' }, in_minutes: { type: 'number' }, at: { type: 'string' } }, required: ['text'],
+      },
+      timer: {
+        type: 'object', description: 'Optional. Start a countdown. focus true for a work or study session.',
+        properties: { minutes: { type: 'number' }, label: { type: 'string' }, focus: { type: 'boolean' } }, required: ['minutes'],
+      },
+      cancel: { type: 'array', items: { type: 'integer' }, description: 'Optional. Ids of reminders or timers to cancel.' },
       remember: { type: 'array', items: { type: 'string' }, description: 'Optional. New lasting facts about the owner to remember, short and third person. Usually omitted.' },
       forget: { type: 'array', items: { type: 'integer' }, description: 'Optional. Ids of remembered facts to delete because the owner asked or they are now wrong.' },
     },
@@ -153,13 +166,15 @@ export function parseReply(data) {
   if (input.look && typeof input.look === 'object') reply.look = { x: clamp(input.look.x), y: clamp(input.look.y) };
   if (ACTS.includes(input.act)) reply.act = input.act;
   if (input.onboarded === true) reply.onboarded = true;
+  const requests = cleanRequests(input);
+  if (Object.keys(requests).length) reply.requests = requests;
   if (Array.isArray(input.remember) && input.remember.length) reply.remember = input.remember.filter(t => typeof t === 'string');
   if (Array.isArray(input.forget) && input.forget.length) reply.forget = input.forget.map(Number).filter(Number.isInteger);
   return reply;
 }
 
-// What the browser gets: say, emotion, look, act, onboarded.
-const forBrowser = ({ remember, forget, ...rest }) => rest;
+// What the browser gets: say, emotion, look, act, onboarded (plus reminders it set, added by the chat handler).
+const forBrowser = ({ remember, forget, requests, ...rest }) => rest;
 
 // Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
 // gives { text: 'Hel', done: false } for "say". Handles escapes; returns null if the key hasn't started.
@@ -226,7 +241,7 @@ function toolCaller(env) {
 //   {"t":"searching","query":"..."}     Claude is searching the web (before it answers)
 //   {"t":"done","say":...,"emotion":...,"look":...}   the final reply
 //   {"t":"error","error":"..."}         if the stream breaks
-function streamToBrowser(claudeRes, onDone) {
+function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({})) {
   const enc = new TextEncoder();
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
@@ -271,7 +286,7 @@ function streamToBrowser(claudeRes, onDone) {
       const content = [{ type: 'tool_use', name: 'express', input }];
       if (toolIdx === null && text.trim()) content.push({ type: 'text', text }); // answered in plain text instead
       const reply = parseReply({ content });
-      await send({ t: 'done', ...forBrowser(reply) });
+      await send({ t: 'done', ...forBrowser(reply), ...(await beforeDone(reply)) });
       onDone(reply);
     } catch (err) {
       console.error('stream failed:', err);
@@ -330,9 +345,10 @@ async function chat(request, env, ctx) {
 
   const convId = validConversationId(body.conversationId) ? body.conversationId : null;
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
-  let memory = null;
+  let memory = null, reminders = null;
   if (env.DB) {
     try { memory = await loadMemory(env.DB, convId); } catch (err) { console.error('memory load failed:', err); }
+    try { reminders = await upcomingForPrompt(env.DB); } catch (err) { console.error('reminders load failed:', err); }
   }
 
   const stream = body.stream === true;
@@ -343,7 +359,7 @@ async function chat(request, env, ctx) {
   const res = await claudeFetch(env, {
     max_tokens: 3000, // a ceiling, not a cost: thinking and search summaries count toward it
     system: systemPrompt(env.ROBOT_NAME || 'Pip', body.personality, {
-      memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding: body.onboarding === true,
+      memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding: body.onboarding === true, reminders,
     }),
     // With search on, Claude must be free to search before answering, so express can't be forced.
     tools: search ? [search, express] : [express],
@@ -361,11 +377,18 @@ async function chat(request, env, ctx) {
 
   const userText = messages[messages.length - 1].content;
   const done = reply => later(ctx, remember(env, convId, userText, reply));
-  if (stream) return streamToBrowser(res, done);
+  // Reminders are saved before the reply finishes, so the browser can show them straight away.
+  const setReminders = async reply => {
+    if (!reply.requests || !env.DB) return {};
+    try { return await applyRequests(env.DB, reply.requests, tz); }
+    catch (err) { console.error('reminder save failed:', err); return {}; }
+  };
+  if (stream) return streamToBrowser(res, done, setReminders);
 
   const reply = parseReply(await res.json());
+  const extra = await setReminders(reply);
   done(reply);
-  return json(forBrowser(reply));
+  return json({ ...forBrowser(reply), ...extra });
 }
 
 // ---------- /api/memory: the owner's view of what Pip remembers ----------
@@ -422,6 +445,55 @@ async function settingsApi(request, env) {
   return json({ error: 'Use GET or PUT' }, 405);
 }
 
+// ---------- /api/reminders and /api/push ----------
+// GET /api/reminders?device=..&visible=1   list (and check in, so the cron knows a screen will ring them)
+// POST /api/reminders { text, at | inMinutes, timezone }   add by hand
+// PATCH /api/reminders/:id { done | fired | snoozeMinutes }   DELETE /api/reminders/:id
+async function remindersApi(request, env, path) {
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
+  if (!env.DB) return json({ error: 'Reminders need the D1 database.' }, 503);
+  const db = env.DB, url = new URL(request.url);
+  const id = Number(path.split('/')[3]);
+  if (path === '/api/reminders' && request.method === 'GET') {
+    if (url.searchParams.get('visible') === '1') await checkIn(db, url.searchParams.get('device'));
+    return json({ reminders: await listReminders(db), now: Date.now() });
+  }
+  if (path === '/api/reminders' && request.method === 'POST') {
+    const body = await request.json().catch(() => ({}));
+    const text = cleanText(body.text);
+    const dueAt = resolveDue({ in_minutes: body.inMinutes, at: body.at }, typeof body.timezone === 'string' ? body.timezone : 'UTC');
+    if (!text || !dueAt) return json({ error: 'Send text and a future time.' }, 400);
+    return json({ reminder: await addReminder(db, { text, dueAt }) });
+  }
+  if (Number.isInteger(id) && id > 0 && request.method === 'PATCH') {
+    const r = await updateReminder(db, id, (await request.json().catch(() => ({}))) || {});
+    return r ? json({ reminder: r }) : json({ error: 'Nothing to change.' }, 400);
+  }
+  if (Number.isInteger(id) && id > 0 && request.method === 'DELETE') { await deleteReminder(db, id); return json({ ok: true }); }
+  return json({ error: 'Not found' }, 404);
+}
+
+async function pushApi(request, env, path) {
+  const auth = await authorize(request, env);
+  if (!auth.ok) return unauthorized(auth);
+  if (!env.DB) return json({ error: 'Notifications need the D1 database.' }, 503);
+  const db = env.DB;
+  if (path === '/api/push/key') return json({ publicKey: (await vapidKeys(db)).publicKey });
+  if (path === '/api/push/subscribe') {
+    const body = await request.json().catch(() => ({}));
+    const endpoint = body?.subscription?.endpoint || body?.endpoint;
+    if (request.method === 'POST') return (await saveSubscription(db, endpoint)) ? json({ ok: true }) : json({ error: 'Bad subscription.' }, 400);
+    if (request.method === 'DELETE') { await removeSubscription(db, endpoint); return json({ ok: true }); }
+  }
+  if (path === '/api/push/pending') return json({ reminders: await pendingForPush(db) });
+  if (path === '/api/push/test' && request.method === 'POST') {
+    await addReminder(db, { text: 'Test notification from Pip', dueAt: Date.now() - 1000 }).then(r => updateReminder(db, r.id, { fired: true }));
+    return json({ sent: await pushAll(db, env.PUSH_SUBJECT) });
+  }
+  return json({ error: 'Not found' }, 404);
+}
+
 // ---------- /api/tts: Pip's hosted voice ----------
 // POST { text, voice } -> audio/mpeg. 503 when off, 429 over the daily cap: the browser
 // falls back to its own voice in both cases.
@@ -459,6 +531,8 @@ export default {
     if (pathname === '/api/memory' || pathname.startsWith('/api/memory/')) return memoryApi(request, env, ctx, pathname);
     if (pathname === '/api/settings') return settingsApi(request, env);
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
+    if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
+    if (pathname.startsWith('/api/push/')) return pushApi(request, env, pathname);
     if (pathname === '/api/health') {
       return json({
         ok: true, model: env.MODEL || 'claude-haiku-5-5', name: env.ROBOT_NAME || 'Pip', tokenRequired: !!env.ACCESS_TOKEN,
@@ -471,5 +545,10 @@ export default {
     }
     if (pathname.startsWith('/api/')) return json({ error: 'Not found' }, 404);
     return env.ASSETS.fetch(request);
+  },
+  // Every minute: push due reminders to phones when no Pip screen is open to ring them.
+  async scheduled(event, env, ctx) {
+    if (!env.DB) return;
+    ctx.waitUntil(pushDue(env.DB, env.PUSH_SUBJECT).then(r => { if (r.due) console.log('reminders due', r); }));
   },
 };

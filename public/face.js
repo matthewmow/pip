@@ -137,6 +137,7 @@ export function createFace(canvas, opts = {}) {
   let gum = null;                                  // { t0, grow } bubble-gum bubble
   const fxList = [];                               // { name, t0, dur }
   let drop = 0, dropTgt = 0;                       // 0 = on screen, 1 = hidden below the edge
+  let sign = { text: null, shown: '', a: 0 };       // a little banner hanging above the face
   const PROP_INK = '#eafcff';
   function rr(x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y);
@@ -343,6 +344,25 @@ export function createFace(canvas, opts = {}) {
       ctx.fillStyle = col; ctx.globalAlpha = a * .22; ctx.fill();
       drawIcon(bubble.shown, bx, byy + 6, a, col, t);
     }
+    // sign: a banner hanging on two strings above the eyes (reminders, timers, notes)
+    if (sign.a > .02 && sign.shown) {
+      ctx.font = '600 30px system-ui,-apple-system,sans-serif';
+      const words = sign.shown.split(' '), lines = [''];
+      for (const w of words) {
+        const tryLine = lines[lines.length - 1] ? lines[lines.length - 1] + ' ' + w : w;
+        if (ctx.measureText(tryLine).width > 380 && lines[lines.length - 1]) { if (lines.length === 2) { lines[1] += '…'; break; } lines.push(w); }
+        else lines[lines.length - 1] = tryLine;
+      }
+      const bw = Math.min(420, Math.max(...lines.map(l => ctx.measureText(l).width)) + 44), bh = 26 + lines.length * 36;
+      const top = -cur.h / 2 - 34 - bh;
+      stroke(sign.a * .7, 4);
+      ctx.beginPath(); ctx.moveTo(-bw / 2 + 24, top); ctx.lineTo(-bw / 2 + 40, top - 400); ctx.moveTo(bw / 2 - 24, top); ctx.lineTo(bw / 2 - 40, top - 400); ctx.stroke();
+      ctx.fillStyle = col; ctx.globalAlpha = sign.a * .22; rr(-bw / 2, top, bw, bh, 16); ctx.fill();
+      stroke(sign.a * .9, 6); rr(-bw / 2, top, bw, bh, 16); ctx.stroke();
+      ctx.globalAlpha = sign.a; ctx.fillStyle = PROP_INK; ctx.textAlign = 'center'; ctx.textBaseline = 'middle';
+      lines.forEach((l, i) => ctx.fillText(l, 0, top + 13 + 18 + i * 36));
+      ctx.textBaseline = 'alphabetic';
+    }
     // a fly buzzing around the face
     if (fly.a > .02) {
       ctx.globalAlpha = fly.a; ctx.fillStyle = PROP_INK;
@@ -434,6 +454,8 @@ export function createFace(canvas, opts = {}) {
     if (bubble.icon) bubble.shown = bubble.icon;
     bubble.a += ((bubble.icon ? 1 : 0) - bubble.a) * pk;
     fly.a += ((fly.on ? 1 : 0) - fly.a) * pk;
+    if (sign.text) sign.shown = sign.text;
+    sign.a += ((sign.text ? 1 : 0) - sign.a) * pk;
     drop += (dropTgt - drop) * (1 - Math.exp(-dt * 7));
     if (e.mark) markName = e.mark;
     markA += ((e.mark ? 1 : 0) - markA) * (1 - Math.exp(-dt * 6));
@@ -493,6 +515,7 @@ export function createFace(canvas, opts = {}) {
     holdBlink: on => { holdBlink = !!on; },
     mouthOpen: v => { mouthHold = v === null || v === undefined ? null : Math.max(0, Math.min(1, v)); },
     hide: amount => { dropTgt = Math.max(0, Math.min(1, amount)); },
+    sign: text => { sign.text = text ? String(text).slice(0, 80) : null; }, // banner above the face; not cleared by reset()
     // Put everything a behaviour may have changed back to normal (mood untouched).
     reset: () => {
       poseName = null; retarget();

@@ -2,6 +2,7 @@
 import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
+import { createReminders, enablePush, disablePush, pushState, pushSupported } from './reminders.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -15,7 +16,7 @@ const store = {
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
 // synced key -> local key. Local '' means "default" (absent on the server).
-const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded' };
+const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges' };
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null };
 
@@ -31,7 +32,7 @@ face.setMouthSource(voice.level); // with the hosted voice, the mouth follows th
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || face.speaking || pendingWake || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || !$('settings').classList.contains('hidden'),
 });
 window.life = life; // life.perform('dance') from the console
 
@@ -164,6 +165,77 @@ function currentConversation() {
 }
 addEventListener('pagehide', endConversation);
 
+// ---------- reminders, timers and nudges ----------
+// The Worker stores them; this screen rings them on time (wave, a sign above the face, and a
+// spoken line), counts timers down on the sign, and checks in so the cron skips the phone push.
+let ringing = null, ringTimer = null, focusing = false, countdownShown = false;
+const ringQueue = [], ringbar = $('ringbar');
+const reminders = createReminders({ headers: authHeaders, onRing: r => queueRing(r) });
+window.reminders = reminders; // for poking from the console
+
+function queueRing(r) { ringQueue.push(r); maybeRing(); }
+function maybeRing() {
+  if (ringing || busy || mic || pendingWake || !ringQueue.length) return;
+  const r = ringQueue.shift();
+  ringing = r;
+  life.interact();
+  hush();
+  const isTimer = r.kind === 'timer';
+  const title = isTimer ? (r.focus ? 'Break time!' : "Time's up!") : r.text;
+  const line = isTimer ? (r.focus ? 'Break time! Nice focus session.' : `Time's up! ${r.text}.`) : `Hey! Reminder: ${r.text}.`;
+  focusing = false; face.prop('headphones', false); countdownShown = false;
+  face.sign(title);
+  face.set(isTimer ? 'happy' : 'surprised');
+  life.perform(isTimer && r.focus ? 'celebrate' : 'wave');
+  $('ringText').textContent = isTimer ? `${title} (${r.text})` : `Reminder: ${r.text}`;
+  $('ringSnooze').hidden = isTimer;
+  ringbar.hidden = false;
+  showCaption(line);
+  if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
+  else fakeSpeak(line);
+  ringTimer = setTimeout(() => closeRing(), 5 * 60 * 1000); // left alone: put the sign away after 5 minutes
+}
+function closeRing() {
+  clearTimeout(ringTimer);
+  ringbar.hidden = true;
+  face.sign(null);
+  ringing = null;
+  setTimeout(maybeRing, 800);
+}
+$('ringDone').onclick = () => { if (ringing) reminders.done(ringing.id); closeRing(); };
+$('ringSnooze').onclick = () => { if (ringing) { reminders.snooze(ringing.id, 10); showCaption('Okay, ten more minutes.'); } closeRing(); };
+
+// Timers count down on the sign; a focus session puts Pip's headphones on and keeps it quiet.
+const mmss = ms => { const t = Math.max(0, Math.round(ms / 1000)); return `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`; };
+setInterval(() => {
+  maybeRing();
+  if (ringing) return;
+  const t = reminders.list.filter(r => r.kind === 'timer' && !r.firedAt && r.dueAt > reminders.now()).sort((a, b) => a.dueAt - b.dueAt)[0];
+  if (t) {
+    face.sign(`${mmss(t.dueAt - reminders.now())} · ${t.text}`);
+    countdownShown = true;
+    if (t.focus && !focusing) { focusing = true; life.stop(); face.prop('headphones', true); }
+  } else if (countdownShown) {
+    countdownShown = false; face.sign(null);
+    if (focusing) { focusing = false; face.prop('headphones', false); }
+  }
+}, 1000);
+
+const NUDGES = ['Quick stretch break? Reach for the ceiling!', 'Hey, how about a sip of water?', 'Stand up and shake it out for a second!',
+  'Eyes off the screen for twenty seconds. Look at something far away!', 'Roll those shoulders. You\'ve been at it a while!'];
+setInterval(() => {
+  if (store.get('rf_nudges') !== 'on' || document.visibilityState !== 'visible' || busy || mic || ringing || focusing || pendingWake) return;
+  const d = new Date(), h = d.getHours();
+  if (d.getDay() === 0 || d.getDay() === 6 || h < 9 || h >= 18) return;
+  if (Date.now() - (Number(store.get('rf_lastnudge')) || 0) < 75 * 60000) return;
+  store.set('rf_lastnudge', String(Date.now()));
+  const line = NUDGES[Math.floor(Math.random() * NUDGES.length)];
+  life.interact(); life.perform('wave'); showCaption(line);
+  if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
+}, 60000);
+
+if ('serviceWorker' in navigator) navigator.serviceWorker.register('/sw.js').catch(() => { /* notifications just won't work */ });
+
 // Read newline-delimited JSON events from a streamed response.
 async function* ndjson(body) {
   const reader = body.getReader(), dec = new TextDecoder();
@@ -252,6 +324,7 @@ async function send(text) {
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
+    if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
     if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
     showCaption(reply.say);
     if (!speaking) fakeSpeak(reply.say);
@@ -266,6 +339,7 @@ async function send(text) {
   } finally {
     busy = false; $('sendBtn').disabled = false;
     settleLater();
+    setTimeout(maybeRing, 1500); // a reminder that came due mid-reply rings once Pip is done talking
   }
 }
 
@@ -422,6 +496,8 @@ $('settingsBtn').onclick = () => {
   fillAccount();
   $('token').value = store.get('rf_token');
   speakReplies.checked = store.get('rf_speak') !== 'off';
+  $('nudges').checked = store.get('rf_nudges') === 'on';
+  refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
   fillVoices();
@@ -434,6 +510,8 @@ $('settingsForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   if (account.mode !== 'access') store.set('rf_token', $('token').value.trim());
   store.set('rf_speak', speakReplies.checked ? '' : 'off');
+  if ($('nudges').checked && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); // first nudge in 75 min
+  store.set('rf_nudges', $('nudges').checked ? 'on' : '');
   const v = voiceSel.value || '';
   if (v.startsWith('aura:')) store.set('rf_voicemode', v === `aura:${tts.defaultSpeaker}` ? '' : v);
   else if (v.startsWith('device:')) { store.set('rf_voicemode', tts.on ? 'device' : ''); store.set('rf_voice', v.slice(7)); }
@@ -460,6 +538,36 @@ $('testVoice').onclick = () => {
     ...common,
   });
 };
+// Notifications on this device (push), for reminders when no Pip screen is open.
+async function refreshNotify() {
+  const state = await pushState().catch(() => 'unsupported');
+  const ios = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
+  $('notifyBtn').hidden = state === 'unsupported';
+  $('notifyBtn').textContent = state === 'on' ? 'Turn off notifications' : 'Turn on notifications';
+  $('notifyTest').hidden = state !== 'on';
+  $('notifyNote').textContent = {
+    on: 'Notifications are on for this device.',
+    denied: 'Notifications are blocked for Pip in this browser\'s settings.',
+    unsupported: ios ? 'On iPhone, add Pip to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.' : 'This browser can\'t show notifications.',
+    off: 'Get reminders on this device even when Pip isn\'t open.',
+  }[state] || '';
+}
+$('notifyBtn').onclick = async () => {
+  try {
+    if ((await pushState()) === 'on') await disablePush(authHeaders);
+    else { await enablePush(authHeaders); showCaption('Notifications are on.'); }
+  } catch (err) { $('notifyNote').textContent = err.message === 'denied' ? 'Notifications were not allowed.' : 'Couldn\'t turn on notifications. Try again?'; return; }
+  refreshNotify();
+};
+$('notifyTest').onclick = async () => {
+  $('notifyNote').textContent = 'Sending…';
+  try {
+    const d = await (await fetch('/api/push/test', { method: 'POST', headers: authHeaders() })).json();
+    $('notifyNote').textContent = d.sent ? 'Sent! It should arrive in a few seconds.' : 'No devices got it. Try turning notifications off and on.';
+  } catch { $('notifyNote').textContent = 'Couldn\'t send a test.'; }
+};
+if (!pushSupported()) $('notifyTest').hidden = true;
+
 $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
 $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); history = []; startGettingToKnow('again'); };
 
