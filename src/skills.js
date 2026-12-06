@@ -22,6 +22,8 @@ export const SKILLS = [
   { id: 'meet', name: 'Getting to know you', where: 'both', how: 'prompt' },
   { id: 'busy', name: 'Busy mode', where: 'both', how: 'app' },
   { id: 'privacy', name: 'Privacy mode', where: 'both', how: 'app' },
+  { id: 'wake', name: 'Wake word "Hey Pip Pip" (on the device)', where: 'both', how: 'app' },
+  { id: 'startle', name: 'Startle at a loud bang', where: 'both', how: 'app' },
   {
     id: 'restyle', name: 'Change eye color or personality on request', where: 'both', how: 'tool',
     prompt: ({ personalities }) => `Changing your look: if asked to change your eye color or personality, do it with "restyle" and react to your new look. Eye colors: ${EYE_COLORS.join(', ')}. Personalities: ${personalities.join(', ')}. If they ask for something you don't have, offer the closest one.`,

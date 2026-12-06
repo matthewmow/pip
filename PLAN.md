@@ -25,8 +25,8 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Rock-paper-scissors (Pip's throw picked fairly by the Worker before it sees yours) | both | prompt | ✅ M6 |
 | Over-the-top compliments | both | prompt | ✅ M6 |
 | Guess the mood | both | prompt | ✅ M6 |
-| Wake word "Hey Pip Pip" | both | app | M7 |
-| Sound reactions (startle, dance to the beat) | both | app | M7 |
+| Wake word "Hey Pip Pip" (on-device) | both | app | 🚧 M7 |
+| Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
 | Tic-tac-toe on screen (tap or say a square) | both | app + tool | M11 |
 | YouTube | both, short clips at work | app + tool | M11 |
 | Pip's diary | per profile | prompt | M11 |
@@ -196,14 +196,17 @@ Pip will live at home for testing and on my work desk as a novelty for me and co
 
 Done when: I can carry the phone between home and work, flip one switch, and get the right Pip with the right memories.
 
-### M7 — Wake word ("Hey Pip Pip")
-- [ ] Always-listening wake word on the device with openWakeWord in the browser (onnxruntime-web; browser ports exist). Only after the wake word does audio go to speech-to-text and Claude
-- [ ] Train a custom "hey pip pip" model (openWakeWord's Colab or Kaggle notebook, synthetic voices; about an hour). Test false triggers and misses; repeated short syllables can be tricky. Fallback phrase if needed (for example "Hey Pipster")
-- [ ] Not Porcupine: Picovoice ended its free tier on June 30, 2026
-- [ ] Wake word hands off to the existing push-to-talk path (`voice.js` `listen()`), with the `listening` face
-- [ ] Keep the screen on (Screen Wake Lock); iOS pauses mic and camera when the screen locks or the app is backgrounded, so treat the phone as a dedicated, plugged-in Pip
-- [ ] Sound reactions from the same mic stream, no AI needed: startle at loud bangs, perk up at voices, beat detection for dancing
-- [ ] Respect busy and privacy modes (wake word off when muted)
+### M7 — Wake word ("Hey Pip Pip") 🚧 Dec 6, 2026
+- [x] Always-listening wake word on the device, no training needed: sherpa-onnx open-vocabulary keyword spotting compiled to WebAssembly with the small English GigaSpeech KWS model (int8, built by `.github/workflows/build-wake-word.yml` into `public/wake/`). The phrase is just text in `KEYWORDS` (`public/wake.js`), so a fallback like "Hey Pipster" is a one-line change (`tools/wake/tokens.py`). Only after the wake word does audio go to speech-to-text and Claude
+- [x] Not Porcupine (free tier ended June 30, 2026) and no custom openWakeWord training run
+- [x] Ear button up top turns it on per device (off by default); glows while listening
+- [x] Wake word hands off to the push-to-talk path (`voice.listen`, now with `continuous: false` so it stops when you pause), with the `listening` face
+- [x] Paused while Pip listens, talks or rings a reminder, in busy and privacy modes, and while settings are open; only one microphone user at a time
+- [x] Keep the screen on (Screen Wake Lock) while it's listening; iOS still pauses the mic when the screen locks or the app is backgrounded, so treat the phone as a dedicated, plugged-in Pip
+- [x] Sound reactions from the same mic stream, no AI: a startle at a loud bang
+- [ ] Test with synthetic voices (Aura speakers) for misses and false wake-ups; tune threshold
+- [ ] Try it for real across the desk; tune the phrase or threshold
+- [ ] Perk up at voices; beat detection for dancing
 
 Done when: I can say "Hey Pip Pip" across the desk and it reliably answers, without random false wake-ups.
 

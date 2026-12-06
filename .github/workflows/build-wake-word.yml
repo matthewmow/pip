@@ -1,0 +1,84 @@
+# Builds Pip's on-device wake-word listener (sherpa-onnx keyword spotting compiled to
+# WebAssembly, with the small English GigaSpeech KWS model) and commits it to public/wake/.
+# Runs on GitHub because it needs emsdk and downloads that the dev sandbox can't reach.
+# Trigger: push to the wake-word-build branch, or run it by hand from the Actions tab.
+name: Build wake word
+
+on:
+  workflow_dispatch:
+  push:
+    branches: [wake-word-build]
+    paths: ['.github/workflows/build-wake-word.yml']
+
+permissions:
+  contents: write
+
+env:
+  SHERPA_ONNX_SHA: f9313978dfe31778941f8b14d64903dfb03b8cd0
+  EMSDK_VERSION: 4.0.23
+  MODEL: sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 90
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Install emsdk
+        uses: mymindstorm/setup-emsdk@v14
+        with:
+          version: ${{ env.EMSDK_VERSION }}
+          actions-cache-folder: emsdk-cache
+
+      - name: Get sherpa-onnx
+        run: |
+          git clone https://github.com/k2-fsa/sherpa-onnx /tmp/sherpa-onnx
+          cd /tmp/sherpa-onnx && git checkout "$SHERPA_ONNX_SHA"
+
+      - name: Get the English keyword-spotting model
+        run: |
+          cd /tmp
+          curl -sSL -O "https://github.com/k2-fsa/sherpa-onnx/releases/download/kws-models/$MODEL.tar.bz2"
+          tar xf "$MODEL.tar.bz2"
+          ls -lh "$MODEL"
+          A=/tmp/sherpa-onnx/wasm/kws/assets
+          rm -f $A/*.onnx $A/tokens.txt
+          # int8 encoder and joiner (smaller, faster); the decoder is tiny so it stays float.
+          cp "$MODEL/encoder-epoch-12-avg-2-chunk-16-left-64.int8.onnx" $A/encoder.onnx
+          cp "$MODEL/decoder-epoch-12-avg-2-chunk-16-left-64.onnx" $A/decoder-epoch-12-avg-2-chunk-16-left-64.onnx
+          cp "$MODEL/joiner-epoch-12-avg-2-chunk-16-left-64.int8.onnx" $A/joiner.onnx
+          cp "$MODEL/tokens.txt" $A/tokens.txt
+          rm -f $A/README.md
+          ls -lh $A
+
+      - name: Build WebAssembly
+        run: |
+          cd /tmp/sherpa-onnx
+          # The demo reserves 512 MB up front, too much for phones; the model needs far less and memory can grow.
+          sed -i 's/-s INITIAL_MEMORY=512MB/-s INITIAL_MEMORY=96MB/' wasm/kws/CMakeLists.txt
+          grep -n INITIAL_MEMORY wasm/kws/CMakeLists.txt
+          ./build-wasm-simd-kws.sh
+          ls -lh build-wasm-simd-kws/install/bin/wasm
+
+      - name: Make keyword tokens and a test clip list
+        run: |
+          pip install sentencepiece
+          mkdir -p tools/wake
+          cp /tmp/$MODEL/bpe.model /tmp/$MODEL/tokens.txt tools/wake/
+          cp /tmp/$MODEL/keywords*.txt tools/wake/ 2>/dev/null || true
+          ls /tmp/$MODEL/test_wavs 2>/dev/null && cp -r /tmp/$MODEL/test_wavs tools/wake/ || true
+
+      - name: Commit the build
+        run: |
+          mkdir -p public/wake
+          W=/tmp/sherpa-onnx/build-wasm-simd-kws/install/bin/wasm
+          cp $W/sherpa-onnx-wasm-kws-main.js $W/sherpa-onnx-wasm-kws-main.wasm $W/sherpa-onnx-wasm-kws-main.data $W/sherpa-onnx-kws.js public/wake/
+          printf 'sherpa-onnx %s, emsdk %s, model %s (int8 encoder/joiner)\n' "$SHERPA_ONNX_SHA" "$EMSDK_VERSION" "$MODEL" > public/wake/VERSION.txt
+          cp /tmp/sherpa-onnx/LICENSE public/wake/LICENSE-sherpa-onnx.txt
+          ls -lh public/wake tools/wake
+          git config user.name "github-actions[bot]"
+          git config user.email "41898989+github-actions[bot]@users.noreply.github.com"
+          git add public/wake tools/wake
+          git commit -m "Wake word: build sherpa-onnx KWS for the browser" || echo "nothing to commit"
+          git push

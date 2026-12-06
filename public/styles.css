@@ -25,6 +25,10 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .icon:hover, .icon:focus-visible { opacity: .9; }
 .icon svg { display: block; }
 .icon[aria-pressed="true"] { opacity: .95; background: rgba(94, 242, 255, .2); border-color: var(--glow); color: #fff; }
+#wakeBtn[hidden] { display: none; }
+#wakeBtn.live { box-shadow: 0 0 10px var(--glow); }
+#wakeBtn.loading { animation: pulse 1.2s ease-in-out infinite; }
+@keyframes pulse { 50% { opacity: .4; } }
 .badge {
   align-self: center; font-size: 12px; letter-spacing: .04em; text-transform: uppercase; color: var(--glow);
   border: 1px solid var(--glow); border-radius: 999px; padding: 3px 9px; opacity: .6;

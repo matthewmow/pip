@@ -1,0 +1,1 @@
+sherpa-onnx f9313978dfe31778941f8b14d64903dfb03b8cd0, emsdk 4.0.23, model sherpa-onnx-kws-zipformer-gigaspeech-3.3M-2024-01-01 (int8 encoder/joiner)
