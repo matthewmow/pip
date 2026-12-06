@@ -63,6 +63,16 @@
       <p id="signedIn" class="note"></p>
       <a class="linkrow" href="/cdn-cgi/access/logout">Sign out</a>
     </div>
+    <div id="peopleFields" class="fields" hidden>
+      <label for="personEmail">People with their own Pip</label>
+      <ul id="peopleList" class="people"></ul>
+      <div class="add-person">
+        <input id="personEmail" type="email" placeholder="Their email" autocomplete="off" aria-label="Email to invite">
+        <input id="personName" type="text" placeholder="Name" autocomplete="off" aria-label="Their name" class="short">
+        <button type="button" id="addPerson">Invite</button>
+      </div>
+      <p id="peopleNote" class="note">They sign in at this same address with that email (Pip emails them a code), and get their own Pip with its own memory.</p>
+    </div>
     <div id="tokenFields" class="fields">
       <label for="token">Access token</label>
       <input id="token" type="password" placeholder="The ACCESS_TOKEN you set on the Worker">

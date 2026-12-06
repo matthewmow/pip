@@ -20,7 +20,7 @@ class Stmt {
 }
 async function makeDB() {
   const db = new DatabaseSync(':memory:');
-  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
+  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql', '0004_people.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   return {
     prepare: sql => new Stmt(db, sql),
     async batch(stmts) { db.exec('BEGIN'); try { const o = []; for (const s of stmts) o.push(await s.exec()); db.exec('COMMIT'); return o; } catch (e) { db.exec('ROLLBACK'); throw e; } },
@@ -60,12 +60,12 @@ test('only usable reminder requests survive', () => {
 
 test('applyRequests creates reminders and timers and cancels by id', async () => {
   const db = await makeDB(), now = Date.UTC(2026, 11, 6, 16, 0);
-  const a = await applyRequests(db, { remind: { text: 'call Mom', in_minutes: 30 }, timer: { minutes: 25, label: 'Focus', focus: true } }, 'America/Denver', now);
+  const a = await applyRequests(db, 'owner', { remind: { text: 'call Mom', in_minutes: 30 }, timer: { minutes: 25, label: 'Focus', focus: true } }, 'America/Denver', now);
   assert.equal(a.reminders.length, 2);
   assert.deepEqual(a.reminders.map(r => [r.text, r.kind, r.focus]), [['call Mom', 'reminder', false], ['Focus', 'timer', true]]);
-  const b = await applyRequests(db, { cancel: [a.reminders[0].id] }, 'America/Denver', now);
+  const b = await applyRequests(db, 'owner', { cancel: [a.reminders[0].id] }, 'America/Denver', now);
   assert.deepEqual(b.cancelled, [a.reminders[0].id]);
-  assert.deepEqual((await listReminders(db, now)).map(r => r.text), ['Focus']);
+  assert.deepEqual((await listReminders(db, 'owner', now)).map(r => r.text), ['Focus']);
   assert.match(remindersPrompt([{ id: 2, text: 'Focus', due_at: now + 25 * 60000 }], 'America/Denver', now), /\[2\] 9:25 AM today: Focus/);
 });
 
@@ -125,7 +125,7 @@ test('the cron pushes due reminders only when no screen is open, once, and drops
   await worker.fetch(call('POST', '/api/push/subscribe', { subscription: { endpoint: 'https://push.example/gone' } }), env({ DB }));
   await DB.prepare('INSERT INTO reminders (text, due_at, created_at) VALUES (?, ?, ?)').bind('stretch', now - 1000, now - 60000).run();
 
-  await checkIn(DB, 'screen-abc', now - 10000);                    // a screen is open: it will ring it
+  await checkIn(DB, 'owner', 'screen-abc', now - 10000);                    // a screen is open: it will ring it
   assert.deepEqual(await pushDue(DB, 'https://pip.example', now), { due: 1, pushed: 0 });
   assert.equal(sent.length, 0);
 

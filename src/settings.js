@@ -16,8 +16,9 @@ const RULES = {
 };
 export const SETTING_KEYS = Object.keys(RULES);
 
-export async function getSettings(db) {
-  const { results } = await db.prepare('SELECT key, value FROM settings').all();
+// uid: whose settings ('owner', or an invited person's email).
+export async function getSettings(db, uid) {
+  const { results } = await db.prepare('SELECT key, value FROM settings WHERE user_id = ?').bind(uid).all();
   const out = {};
   for (const { key, value } of results) if (Object.hasOwn(RULES, key)) out[key] = value;
   return out;
@@ -25,30 +26,30 @@ export async function getSettings(db) {
 
 // Validates everything first; writes nothing if any known key has a bad value.
 // Returns { settings } on success or { error } on bad input.
-export async function putSettings(db, input, now = Date.now()) {
+export async function putSettings(db, uid, input, now = Date.now()) {
   if (!input || typeof input !== 'object' || Array.isArray(input)) return { error: 'Send { settings: { ... } }.' };
   const writes = [];
   for (const [key, raw] of Object.entries(input)) {
     if (!Object.hasOwn(RULES, key)) continue;
-    if (raw === null || raw === '') { writes.push(db.prepare('DELETE FROM settings WHERE key = ?').bind(key)); continue; }
+    if (raw === null || raw === '') { writes.push(db.prepare('DELETE FROM settings WHERE user_id = ? AND key = ?').bind(uid, key)); continue; }
     const value = String(raw);
     if (!RULES[key](value)) return { error: `Invalid value for ${key}.` };
-    writes.push(db.prepare(`INSERT INTO settings (key, value, updated_at) VALUES (?, ?, ?)
-      ON CONFLICT(key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(key, value, now));
+    writes.push(db.prepare(`INSERT INTO settings (user_id, key, value, updated_at) VALUES (?, ?, ?, ?)
+      ON CONFLICT(user_id, key) DO UPDATE SET value = excluded.value, updated_at = excluded.updated_at`).bind(uid, key, value, now));
   }
   if (writes.length) await db.batch(writes);
-  return { settings: await getSettings(db) };
+  return { settings: await getSettings(db, uid) };
 }
 
 // ---------- usage counters (cost guards) ----------
 const utcDay = now => new Date(now).toISOString().slice(0, 10);
 
-export async function usageToday(db, kind, now = Date.now()) {
-  const row = await db.prepare('SELECT amount FROM usage WHERE day = ? AND kind = ?').bind(utcDay(now), kind).first();
+export async function usageToday(db, uid, kind, now = Date.now()) {
+  const row = await db.prepare('SELECT amount FROM usage WHERE day = ? AND user_id = ? AND kind = ?').bind(utcDay(now), uid, kind).first();
   return row?.amount || 0;
 }
 
-export async function addUsage(db, kind, amount, now = Date.now()) {
-  await db.prepare(`INSERT INTO usage (day, kind, amount) VALUES (?, ?, ?)
-    ON CONFLICT(day, kind) DO UPDATE SET amount = amount + excluded.amount`).bind(utcDay(now), kind, amount).run();
+export async function addUsage(db, uid, kind, amount, now = Date.now()) {
+  await db.prepare(`INSERT INTO usage (day, user_id, kind, amount) VALUES (?, ?, ?, ?)
+    ON CONFLICT(day, user_id, kind) DO UPDATE SET amount = amount + excluded.amount`).bind(utcDay(now), uid, kind, amount).run();
 }

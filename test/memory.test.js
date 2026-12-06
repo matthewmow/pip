@@ -19,7 +19,7 @@ class Stmt {
 }
 async function makeDB() {
   const db = new DatabaseSync(':memory:');
-  db.exec(await readFile(new URL('../migrations/0001_memory.sql', import.meta.url), 'utf8'));
+  for (const f of ['0001_memory.sql', '0002_settings.sql', '0003_reminders.sql', '0004_people.sql']) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
   return {
     raw: db,
     prepare: sql => new Stmt(db, sql),
@@ -58,8 +58,8 @@ function mockClaude({ reply = { emotion: 'happy', say: 'Hi!' }, summary } = {}) 
 // ---------- memory ----------
 test('saveTurn stores messages and facts; loadMemory and the prompt show them with ids', async () => {
   const db = await makeDB();
-  await saveTurn(db, CONV, 'I love Utah football', { say: 'Go Utes!', emotion: 'happy', remember: ['  Likes   Utah football. ', ''] });
-  const mem = await loadMemory(db, 'other-conversation');
+  await saveTurn(db, 'owner', CONV, 'I love Utah football', { say: 'Go Utes!', emotion: 'happy', remember: ['  Likes   Utah football. ', ''] });
+  const mem = await loadMemory(db, 'owner', 'other-conversation');
   assert.deepEqual(mem.facts, [{ id: 1, text: 'Likes Utah football.' }]);
   assert.equal(db.raw.prepare('SELECT COUNT(*) AS n FROM messages').get().n, 2);
   assert.match(memoryPrompt(mem, 'America/Denver'), /- \[1\] Likes Utah football\./);
@@ -68,7 +68,7 @@ test('saveTurn stores messages and facts; loadMemory and the prompt show them wi
 
 test('chat puts memory in the system prompt and saves what Claude chose to remember or forget', async () => {
   const db = await makeDB();
-  await saveTurn(db, 'old-conversation', 'I have a cat', { say: 'Nice!', emotion: 'happy', remember: ['Has a cat named Miso.'] });
+  await saveTurn(db, 'owner', 'old-conversation', 'I have a cat', { say: 'Nice!', emotion: 'happy', remember: ['Has a cat named Miso.'] });
   const calls = mockClaude({ reply: { emotion: 'happy', say: 'Go Utes!', remember: ['Likes Utah football.'], forget: [1] } });
   const c = ctx();
   const res = await worker.fetch(post('/api/chat', { conversationId: CONV, messages: [{ role: 'user', content: 'Utes fan here, and forget the cat' }] }), env({ DB: db }), c);
@@ -81,7 +81,7 @@ test('chat puts memory in the system prompt and saves what Claude chose to remem
 
 test('ending a conversation summarizes it and tidies facts', async () => {
   const db = await makeDB();
-  await saveTurn(db, CONV, 'My dog is Biscuit', { say: 'Hi Biscuit!', emotion: 'love', remember: ['Has a dog.'] });
+  await saveTurn(db, 'owner', CONV, 'My dog is Biscuit', { say: 'Hi Biscuit!', emotion: 'love', remember: ['Has a dog.'] });
   mockClaude({ summary: { summary: 'Talked about their dog Biscuit.', new_facts: ['Has a dog named Biscuit.'], outdated_fact_ids: [1] } });
   const c = ctx();
   const res = await worker.fetch(post('/api/memory/end', { conversationId: CONV }), env({ DB: db }), c);
@@ -93,7 +93,7 @@ test('ending a conversation summarizes it and tidies facts', async () => {
 
 test('quiet conversations are summarized on the next chat', async () => {
   const db = await makeDB();
-  await saveTurn(db, 'old-conversation', 'hello', { say: 'hi', emotion: 'happy' }, Date.now() - 60 * 60 * 1000);
+  await saveTurn(db, 'owner', 'old-conversation', 'hello', { say: 'hi', emotion: 'happy' }, Date.now() - 60 * 60 * 1000);
   const calls = mockClaude({ summary: { summary: 'Said hello.', new_facts: [], outdated_fact_ids: [] } });
   const c = ctx();
   await worker.fetch(post('/api/chat', { conversationId: CONV, messages: [{ role: 'user', content: 'hey' }] }), env({ DB: db }), c);
@@ -115,7 +115,7 @@ test('memory API lists, adds, edits and deletes, behind the access token', async
   const added = await (await call('POST', '/api/memory/facts', { text: 'Likes hiking.' })).json();
   assert.equal(added.text, 'Likes hiking.');
   assert.equal((await (await call('PATCH', `/api/memory/facts/${added.id}`, { text: 'Loves hiking.' })).json()).text, 'Loves hiking.');
-  await saveTurn(db, CONV, 'hi', { say: 'hello', emotion: 'happy' });
+  await saveTurn(db, 'owner', CONV, 'hi', { say: 'hello', emotion: 'happy' });
   let list = await (await call('GET', '/api/memory')).json();
   assert.equal(list.facts.length, 1);
   assert.equal(list.conversations[0].messages, 2);

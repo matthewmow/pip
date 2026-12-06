@@ -10,11 +10,12 @@ export const validConversationId = id => typeof id === 'string' && /^[\w-]{8,64}
 const cleanFact = t => (typeof t === 'string' ? t.trim().replace(/\s+/g, ' ').slice(0, MAX_FACT_CHARS) : '');
 
 // ---------- reading ----------
-export async function loadMemory(db, currentId) {
+// Every function takes uid: whose Pip this is ('owner', or an invited person's email).
+export async function loadMemory(db, uid, currentId) {
   const [facts, summaries] = await db.batch([
-    db.prepare('SELECT id, text FROM facts ORDER BY id DESC LIMIT ?').bind(MAX_FACTS),
+    db.prepare('SELECT id, text FROM facts WHERE user_id = ? ORDER BY id DESC LIMIT ?').bind(uid, MAX_FACTS),
     db.prepare(`SELECT id, summary, updated_at FROM conversations
-                WHERE summary IS NOT NULL AND id != ? ORDER BY updated_at DESC LIMIT ?`).bind(currentId || '', RECENT_SUMMARIES),
+                WHERE user_id = ? AND summary IS NOT NULL AND id != ? ORDER BY updated_at DESC LIMIT ?`).bind(uid, currentId || '', RECENT_SUMMARIES),
   ]);
   return { facts: facts.results.reverse(), summaries: summaries.results.reverse() };
 }
@@ -40,18 +41,21 @@ export function memoryPrompt({ facts, summaries }, tz) {
 }
 
 // ---------- writing ----------
-export async function saveTurn(db, convId, userText, reply, now = Date.now()) {
+export async function saveTurn(db, uid, convId, userText, reply, now = Date.now()) {
+  // Messages only go into a conversation that belongs to this person.
+  const msg = (role, content, at) => db.prepare(`INSERT INTO messages (conversation_id, role, content, created_at)
+    SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ?1 AND user_id = ?5)`).bind(convId, role, content, at, uid);
   const stmts = [
-    db.prepare(`INSERT INTO conversations (id, started_at, updated_at) VALUES (?1, ?2, ?2)
-                ON CONFLICT (id) DO UPDATE SET updated_at = ?2`).bind(convId, now),
-    db.prepare('INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)').bind(convId, 'user', userText, now),
-    db.prepare('INSERT INTO messages (conversation_id, role, content, created_at) VALUES (?, ?, ?, ?)').bind(convId, 'assistant', reply.say, now + 1),
+    db.prepare(`INSERT INTO conversations (id, started_at, updated_at, user_id) VALUES (?1, ?2, ?2, ?3)
+                ON CONFLICT (id) DO UPDATE SET updated_at = ?2 WHERE conversations.user_id = ?3`).bind(convId, now, uid),
+    msg('user', userText, now),
+    msg('assistant', reply.say, now + 1),
   ];
   for (const t of (reply.remember || []).map(cleanFact).filter(Boolean).slice(0, 5)) {
-    stmts.push(db.prepare('INSERT INTO facts (text, created_at, updated_at, conversation_id) VALUES (?, ?, ?, ?)').bind(t, now, now, convId));
+    stmts.push(db.prepare('INSERT INTO facts (text, created_at, updated_at, conversation_id, user_id) VALUES (?, ?, ?, ?, ?)').bind(t, now, now, convId, uid));
   }
   for (const id of (reply.forget || []).filter(Number.isInteger).slice(0, 10)) {
-    stmts.push(db.prepare('DELETE FROM facts WHERE id = ?').bind(id));
+    stmts.push(db.prepare('DELETE FROM facts WHERE id = ? AND user_id = ?').bind(id, uid));
   }
   await db.batch(stmts);
 }
@@ -72,22 +76,24 @@ const SUMMARY_TOOL = {
 };
 
 // Conversations that are over (idle, or explicitly ended) but not yet summarized.
+// Returns [{ id, user_id }] so each is summarized against its own person's facts.
 export async function staleConversations(db, now = Date.now(), exceptId = '') {
-  const { results } = await db.prepare(`SELECT id FROM conversations
+  const { results } = await db.prepare(`SELECT id, user_id FROM conversations
       WHERE (summarized_at IS NULL OR summarized_at < updated_at) AND updated_at < ? AND id != ?
       ORDER BY updated_at LIMIT 2`).bind(now - IDLE_MS, exceptId).all();
-  return results.map(r => r.id);
+  return results;
 }
 
 // Ask Claude to summarize one conversation and tidy the fact list. `callClaude` is injected
 // so this file stays free of HTTP details.
-export async function summarize(db, convId, callClaude, now = Date.now()) {
+export async function summarize(db, uid, convId, callClaude, now = Date.now()) {
   const [msgs, facts] = await db.batch([
-    db.prepare('SELECT role, content FROM messages WHERE conversation_id = ? ORDER BY id').bind(convId),
-    db.prepare('SELECT id, text FROM facts ORDER BY id').bind(),
+    db.prepare(`SELECT m.role, m.content FROM messages m JOIN conversations c ON c.id = m.conversation_id
+                WHERE m.conversation_id = ? AND c.user_id = ? ORDER BY m.id`).bind(convId, uid),
+    db.prepare('SELECT id, text FROM facts WHERE user_id = ? ORDER BY id').bind(uid),
   ]);
   if (msgs.results.length < 2) {
-    await db.prepare('UPDATE conversations SET summarized_at = ? WHERE id = ?').bind(now, convId).run();
+    await db.prepare('UPDATE conversations SET summarized_at = ? WHERE id = ? AND user_id = ?').bind(now, convId, uid).run();
     return null;
   }
   const transcript = msgs.results.map(m => `${m.role === 'user' ? 'Owner' : 'Robot'}: ${m.content}`).join('\n').slice(-20000);
@@ -100,47 +106,50 @@ export async function summarize(db, convId, callClaude, now = Date.now()) {
   });
   if (!input || typeof input.summary !== 'string') return null;
 
-  const stmts = [db.prepare('UPDATE conversations SET summary = ?, summarized_at = ? WHERE id = ?').bind(input.summary.trim(), now, convId)];
+  const stmts = [db.prepare('UPDATE conversations SET summary = ?, summarized_at = ? WHERE id = ? AND user_id = ?').bind(input.summary.trim(), now, convId, uid)];
   for (const t of (input.new_facts || []).map(cleanFact).filter(Boolean).slice(0, 10)) {
-    stmts.push(db.prepare('INSERT INTO facts (text, created_at, updated_at, conversation_id) VALUES (?, ?, ?, ?)').bind(t, now, now, convId));
+    stmts.push(db.prepare('INSERT INTO facts (text, created_at, updated_at, conversation_id, user_id) VALUES (?, ?, ?, ?, ?)').bind(t, now, now, convId, uid));
   }
   for (const id of (input.outdated_fact_ids || []).filter(Number.isInteger).slice(0, 20)) {
-    stmts.push(db.prepare('DELETE FROM facts WHERE id = ?').bind(id));
+    stmts.push(db.prepare('DELETE FROM facts WHERE id = ? AND user_id = ?').bind(id, uid));
   }
   await db.batch(stmts);
   return input;
 }
 
 // ---------- the memory page ----------
-export async function listMemory(db) {
+export async function listMemory(db, uid) {
   const [facts, convs] = await db.batch([
-    db.prepare('SELECT id, text, created_at FROM facts ORDER BY id DESC'),
+    db.prepare('SELECT id, text, created_at FROM facts WHERE user_id = ? ORDER BY id DESC').bind(uid),
     db.prepare(`SELECT c.id, c.started_at, c.updated_at, c.summary, COUNT(m.id) AS messages
                 FROM conversations c LEFT JOIN messages m ON m.conversation_id = c.id
-                GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 100`),
+                WHERE c.user_id = ? GROUP BY c.id ORDER BY c.updated_at DESC LIMIT 100`).bind(uid),
   ]);
   return { facts: facts.results, conversations: convs.results };
 }
 
-export async function addFact(db, text, now = Date.now()) {
+export async function addFact(db, uid, text, now = Date.now()) {
   const t = cleanFact(text);
   if (!t) return null;
-  return db.prepare('INSERT INTO facts (text, created_at, updated_at) VALUES (?, ?, ?) RETURNING id, text, created_at').bind(t, now, now).first();
+  return db.prepare('INSERT INTO facts (text, created_at, updated_at, user_id) VALUES (?, ?, ?, ?) RETURNING id, text, created_at').bind(t, now, now, uid).first();
 }
 
-export async function editFact(db, id, text, now = Date.now()) {
+export async function editFact(db, uid, id, text, now = Date.now()) {
   const t = cleanFact(text);
   if (!t) return null;
-  return db.prepare('UPDATE facts SET text = ?, updated_at = ? WHERE id = ? RETURNING id, text, created_at').bind(t, now, id).first();
+  return db.prepare('UPDATE facts SET text = ?, updated_at = ? WHERE id = ? AND user_id = ? RETURNING id, text, created_at').bind(t, now, id, uid).first();
 }
 
-export const deleteFact = (db, id) => db.prepare('DELETE FROM facts WHERE id = ?').bind(id).run();
+export const deleteFact = (db, uid, id) => db.prepare('DELETE FROM facts WHERE id = ? AND user_id = ?').bind(id, uid).run();
 
-export const deleteConversation = (db, id) => db.batch([
-  db.prepare('DELETE FROM messages WHERE conversation_id = ?').bind(id),
-  db.prepare('DELETE FROM conversations WHERE id = ?').bind(id),
+export const deleteConversation = (db, uid, id) => db.batch([
+  db.prepare('DELETE FROM messages WHERE conversation_id = ? AND EXISTS (SELECT 1 FROM conversations WHERE id = ? AND user_id = ?)').bind(id, id, uid),
+  db.prepare('DELETE FROM conversations WHERE id = ? AND user_id = ?').bind(id, uid),
 ]);
 
-export const forgetEverything = db => db.batch([
-  db.prepare('DELETE FROM messages'), db.prepare('DELETE FROM conversations'), db.prepare('DELETE FROM facts'),
+// Forget one person's memory (their conversations, messages and facts).
+export const forgetEverything = (db, uid) => db.batch([
+  db.prepare('DELETE FROM messages WHERE conversation_id IN (SELECT id FROM conversations WHERE user_id = ?)').bind(uid),
+  db.prepare('DELETE FROM conversations WHERE user_id = ?').bind(uid),
+  db.prepare('DELETE FROM facts WHERE user_id = ?').bind(uid),
 ]);
