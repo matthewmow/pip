@@ -18,7 +18,7 @@ Goal: a charming desk companion with a glowing face, voice and memory, powered b
 - [x] Deploy and set secrets (https://pip.zpkyqv8smn.workers.dev)
 - [ ] Chat with it on the real device
 - [x] Six selectable personalities and eye colors in settings (`PERSONALITIES` in `src/worker.js`)
-- [ ] Settle on a name
+- [x] Settle on a name: Pip (decided Dec 6, 2026)
 
 Done when: I can type to it on my phone and the replies and faces feel like one character.
 
@@ -200,7 +200,6 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - [ ] Installable desktop app: web app manifest + icons so Edge/Chrome offer "Install Pip", plus Window Controls Overlay so the face fills the title bar and only the min/close buttons show. Hide the chat box in small windows (talk by holding the face). Until then: `msedge --app=<url> --window-size=420,360`
 
 ## Open decisions
-- Name and personality (placeholder: Pip)
 - Which device it lives on
 - Speech providers (M3)
 - Model: Haiku for speed and cost vs Sonnet for depth; maybe Haiku by default and Sonnet when asked something hard
