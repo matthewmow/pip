@@ -1,6 +1,7 @@
 // app.js — wires the face to the chat box and the Worker's /api/chat.
 import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
+import { createLife } from './personality.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -14,7 +15,7 @@ const store = {
   set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
 };
 // synced key -> local key. Local '' means "default" (absent on the server).
-const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode' };
+const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded' };
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null };
 
@@ -25,6 +26,24 @@ const face = createFace($('face'), {
 });
 window.face = face; // handy for poking at it from the browser console
 face.setMouthSource(voice.level); // with the hosted voice, the mouth follows the words
+
+// Pip's life between conversations (idle behaviours, boredom, naps). ?life=fast speeds it up 10x for testing.
+const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
+const life = createLife(face, {
+  speed: lifeSpeed,
+  isBusy: () => busy || !!mic || face.speaking || pendingWake || !$('settings').classList.contains('hidden'),
+});
+window.life = life; // life.perform('dance') from the console
+
+// Any tap, typing or talking: Pip stops what it's doing (waking up if needed) and remembers
+// what it was up to, so Claude can mention it ("You woke me up!").
+let heldActivity = null, pendingWake = false;
+function touch() {
+  const a = life.recentActivity();
+  if (a) heldActivity = a;
+  if (pendingWake) firstWake();
+  return life.interact();
+}
 
 // The page accents (buttons, focus rings) follow the eye colour.
 function applyColor(name) {
@@ -46,6 +65,9 @@ function configureVoice() {
   voice.setHostedVoice({ voice: speaker, headers: authHeaders });
 }
 
+let settingsReadyDone;
+const settingsReady = new Promise(r => { settingsReadyDone = r; });
+setTimeout(() => settingsReadyDone(), 4000); // never wait forever
 fetch('/api/health').then(r => r.json()).then(d => {
   personas = Array.isArray(d.personalities) ? d.personalities : [];
   defaultPersona = d.defaultPersonality || defaultPersona;
@@ -53,8 +75,8 @@ fetch('/api/health').then(r => r.json()).then(d => {
   tts = { on: !!d.tts, speakers: Array.isArray(d.speakers) ? d.speakers : [], defaultSpeaker: d.defaultSpeaker || 'luna' };
   account.mode = d.auth || account.mode;
   configureVoice();
-  loadSyncedSettings();
-}).catch(() => { /* settings just won't offer personalities */ });
+  return loadSyncedSettings();
+}).catch(() => { /* settings just won't offer personalities */ }).finally(() => settingsReadyDone());
 
 // Pull settings from the Worker and apply them. Silent on failure: the local copy still works.
 async function loadSyncedSettings() {
@@ -89,12 +111,12 @@ const MAX_TURNS = 20;           // messages kept and sent as context
 let history = [];               // [{role:'user'|'assistant', content:'...'}]
 let busy = false, idleTimer = null, speakTimer = null, captionTimer = null;
 
-function showCaption(text, isErr = false) {
+function showCaption(text, isErr = false, sticky = false) {
   clearTimeout(captionTimer);
   caption.textContent = text;
   caption.classList.toggle('err', isErr);
   caption.classList.add('show');
-  captionTimer = setTimeout(() => caption.classList.remove('show'), Math.max(5000, text.length * 90));
+  if (!sticky) captionTimer = setTimeout(() => caption.classList.remove('show'), Math.max(5000, text.length * 90));
 }
 
 // Without a voice, "talk" for roughly as long as the line would take to say.
@@ -115,7 +137,7 @@ function hush() {
 
 function settleLater() {
   clearTimeout(idleTimer);
-  idleTimer = setTimeout(() => { if (!busy) face.set('neutral'); }, 15000);
+  idleTimer = setTimeout(() => { if (!busy && !life.running && !life.asleep) face.set('neutral'); }, 15000);
 }
 
 // ---------- conversations (what memory groups messages by) ----------
@@ -165,6 +187,8 @@ const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good qu
 // spoken while the rest is still on its way.
 async function send(text) {
   if (busy || !text.trim()) return;
+  touch();
+  const activity = heldActivity; heldActivity = null;
   busy = true; $('sendBtn').disabled = true;
   clearTimeout(idleTimer);
   const convId = currentConversation();
@@ -190,7 +214,10 @@ async function send(text) {
     const res = await fetch('/api/chat', {
       method: 'POST',
       headers: authHeaders(),
-      body: JSON.stringify({ stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone }),
+      body: JSON.stringify({
+        stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone,
+        activity, onboarding: store.get('rf_onboarded') === 'started',
+      }),
     });
     if (res.status === 401) {
       const data = await res.json().catch(() => ({}));
@@ -224,6 +251,8 @@ async function send(text) {
     history.push({ role: 'assistant', content: reply.say });
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
+    if (reply.act) life.perform(reply.act);
+    if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
     showCaption(reply.say);
     if (!speaking) fakeSpeak(reply.say);
   } catch (err) {
@@ -255,6 +284,7 @@ let mic = null; // active listen session
 
 function startListening() {
   if (mic || busy || !voice.canListen) return;
+  touch();
   voice.unlock();
   hush();
   clearTimeout(idleTimer);
@@ -308,6 +338,8 @@ const HOLD_MS = 350;
 let holdTimer = null;
 const canvas = $('face');
 canvas.addEventListener('pointerdown', ev => {
+  voice.unlock();
+  touch();
   if (!voice.canListen) return;
   canvas.setPointerCapture(ev.pointerId);
   clearTimeout(holdTimer);
@@ -429,6 +461,7 @@ $('testVoice').onclick = () => {
   });
 };
 $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
+$('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); history = []; startGettingToKnow('again'); };
 
 // ---------- test controls tray ----------
 $('trayBtn').onclick = () => tray.classList.toggle('hidden');
@@ -471,6 +504,43 @@ addEventListener('keydown', ev => {
   if (i >= 0 && i < EMOTIONS.length) { stopAuto(); face.set(EMOTIONS[i]); }
 });
 
+// Behaviour buttons: preview every idle behaviour and performance.
+const acts = $('acts');
+acts.innerHTML = [...life.behaviours, 'sleep'].map(n => `<button data-b="${n}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('');
+acts.addEventListener('click', ev => {
+  const b = ev.target.closest('button'); if (!b) return;
+  if (b.dataset.b === 'sleep') life.sleepNow(); else life.perform(b.dataset.b);
+});
+$('msg').addEventListener('focus', () => touch());
+
+// ---------- first run: getting to know you ----------
+// The very first time, Pip starts asleep. The first tap wakes it (and unlocks audio on phones),
+// then Pip introduces itself and asks a few questions, saving the answers to memory.
+const FIRST_HELLO = '(Your owner just woke you up for the very first time. Say hello, introduce yourself in a sentence, and ask your first question.)';
+const AGAIN_HELLO = '(Your owner asked you to get to know them again. Say so warmly and ask your first question.)';
+function startGettingToKnow(kind) {
+  store.set('rf_onboarded', 'started');
+  saveSyncedSettings();
+  send(kind === 'again' ? AGAIN_HELLO : FIRST_HELLO);
+}
+function firstWake() {
+  pendingWake = false;
+  store.set('rf_onboarded', 'started'); // so a first typed message already counts as getting to know you
+  caption.classList.remove('show');
+  life.interact();
+  face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: .9 }]);
+  setTimeout(() => { if (!busy && !mic) startGettingToKnow('first'); else saveSyncedSettings(); }, 1100);
+}
+function maybeFirstRun() {
+  if (store.get('rf_onboarded')) return false;
+  pendingWake = true;
+  life.sleepNow();
+  showCaption('Tap me to wake me up.', false, true);
+  return true;
+}
+
 // ---------- wake-up ----------
 paintChips(face.current);
-face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
+settingsReady.then(() => {
+  if (!maybeFirstRun()) face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
+});

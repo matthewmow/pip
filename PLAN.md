@@ -86,31 +86,36 @@ Try it (checked live in the desktop browser: sign-in, synced settings and the Au
 
 Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
-### M5 — Personality engine (idle life)
-Pip should feel alive when nobody is talking to it. Suggested order: M4b → M5 → M5b → M6 → M7 → M8 → M9 → M11. M10 (hardware) is on hold.
+### M5 — Personality engine (idle life) ✅ built Dec 6, 2026
+Pip should feel alive when nobody is talking to it. Suggested order: M5b → M6 → M7 → M8 → M9 → M11 (M4b and M5 done). M10 (hardware) is on hold.
 
 Engine:
-- [ ] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
-- [ ] Boredom timeline: the longer nobody interacts, the more it drifts: people-watching → bored → yawning → dozing → asleep. Any touch, voice or face resets it
-- [ ] Time-of-day energy: groggy mornings, perky midday, sleepy late; quiet hours where it only dozes; a poke after midnight gets `grumpy`
-- [ ] Pip knows what it was doing: the current idle activity goes into the system prompt ("you were just reading a book about octopuses") so replies stay in character ("Oh! You startled me — I was at the good part")
-- [ ] Claude can trigger behaviours: new optional `act` field on `express` (for example `wave`, `dance`, `wink`, `eyeroll`, `nod`), with names shared between worker and face like `EMOTIONS`
+- [x] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
+- [x] Boredom timeline: the longer nobody interacts, the more it drifts: people-watching → bored → yawning → dozing → asleep. Any touch, voice or face resets it
+- [x] Time-of-day energy: groggy mornings, perky midday, sleepy late; quiet hours where it only dozes; a poke after midnight gets `grumpy`
+- [x] Pip knows what it was doing: the current idle activity goes into the system prompt ("you were just reading a book about octopuses") so replies stay in character ("Oh! You startled me — I was at the good part")
+- [x] Claude can trigger behaviours: new optional `act` field on `express` (for example `wave`, `dance`, `wink`, `eyeroll`, `nod`), with names shared between worker and face like `EMOTIONS`
 
 Face engine additions (`public/face.js`, extend the API, don't break it):
-- [ ] `perform(name)` for scripted behaviours (keyframed sequences of moods, gaze, props and marks)
-- [ ] Props layer drawn over or around the eyes: reading glasses, headphones, sleep cap, party hat, coffee mug, book
-- [ ] A small cartoon hand that pops up from the bottom edge for waves, gestures and swatting
-- [ ] Thought bubble with tiny pictures for daydreams
+- [x] `perform(name)` for scripted behaviours (keyframed sequences of moods, gaze, props and marks)
+- [x] Props layer drawn over or around the eyes: reading glasses, headphones, sleep cap, party hat, coffee mug, book
+- [x] A small cartoon hand that pops up from the bottom edge for waves, gestures and swatting
+- [x] Thought bubble with tiny pictures for daydreams
 
 Behaviours:
-- [ ] Idle routine: people-watching (slow scans, little double-takes), bored sigh, yawn, dozing off and jolting awake
-- [ ] Reading with glasses: eyes sweep line by line, page flips; Claude picks the "book"
-- [ ] Wave to get attention when someone is nearby but quiet (camera, M8) or after long idle
-- [ ] Dance: bounce and sway with headphones; to real music via beat detection once the mic is always on (M7)
-- [ ] Quirks: hiccups, sneeze (eyes jump), following and swatting an imaginary fly, blowing a bubble, wink, eye-roll at bad jokes
-- [ ] Daydreams: thought bubble with a fish, cloud, pizza and so on
-- [ ] Props by occasion: coffee mug in the morning, sleep cap and z's at night, party hat on special days
-- [ ] Games: peekaboo (hides below the screen edge and peeks back), staring contest (blinks first, acts annoyed)
+- [x] Idle routine: people-watching (slow scans, little double-takes), bored sigh, yawn, dozing off and jolting awake
+- [x] Reading with glasses: eyes sweep line by line, page flips; the book comes from a local list (no extra API cost) and Claude is told which one
+- [x] Wave (idle and on request); waving at someone nearby waits for the camera (M8)
+- [x] Dance: bounce and sway with headphones
+- [ ] Dance to real music via beat detection once the mic is always on (M7)
+- [x] Quirks: hiccups, sneeze (eyes jump), following and swatting an imaginary fly, blowing a bubble, wink, eye-roll at bad jokes
+- [x] Daydreams: thought bubble with a fish, cloud, pizza and so on
+- [x] Props by occasion: coffee mug in the morning, sleep cap at night, party hat when celebrating
+- [ ] Party hat on special days (holidays, a Pip birthday)
+- [x] Games: peekaboo (hides below the screen edge and peeks back), staring contest (blinks first, acts annoyed)
+
+- [x] First run, getting to know you: Pip starts asleep ("Tap me to wake me up"); the tap unlocks audio, Pip introduces itself and asks one question at a time (name, what you do, likes, what kind of company), skips what memory already has, saves answers, and sets `onboarded` when done. "Get to know me again" in settings re-runs it
+- [x] Test tray (☰) has a button for every behaviour; `?life=fast` runs the idle clock 10x faster
 
 Done when: left alone for an afternoon, Pip is entertaining to glance at and never feels repetitive.
 
