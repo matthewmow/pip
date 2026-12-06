@@ -167,6 +167,7 @@ Done when: left alone for an afternoon, Pip is entertaining to glance at and nev
 - [x] When due on an open screen: Pip waves, holds up a sign with the reminder and says it; snooze or done by voice or tap
 - [x] Cloudflare Cron Trigger checks for due reminders every minute; if no Pip screen is active (page heartbeat), send a Web Push notification. Pushes carry no payload (VAPID only, keys generated on first use and kept in D1); the service worker fetches the text. On iPhone, add Pip to the Home Screen first, then turn on notifications in settings
 - [ ] Turn on notifications on my phone and try a real push (needs the Home Screen app on iPhone)
+- [x] Alarm bell when a reminder or timer rings: plays even with sound effects off, repeats every 6 s for up to a minute until Done/Snooze; silent in busy and privacy modes
 - [x] Timers: "25-minute focus timer" — Pomodoro buddy with headphones on, countdown sign, a little celebration at the break
 - [x] Nudges (opt-in, silent in busy mode): stand up, drink water; "meeting in 5" once M9 lands
 - [x] View and delete reminders on the `/memory` page (editing: ask Pip)
