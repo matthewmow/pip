@@ -209,11 +209,26 @@ let conversationId = null, lastActivity = 0;
 const authHeaders = () => ({ 'content-type': 'application/json', 'x-access-token': store.get('rf_token'), 'x-pip-profile': profile() });
 const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } })();
 
+// The conversation survives a reload (an automatic update, or the iPhone reopening the app).
+const session = {
+  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
+  set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
+};
+{
+  const saved = session.get('rf_conv');
+  if (saved && Date.now() - saved.lastActivity < CONVERSATION_IDLE_MS && saved.profile === profile()) {
+    ({ id: conversationId, history, lastActivity } = saved);
+  }
+}
+const keepConversation = () => session.set('rf_conv', conversationId ? { id: conversationId, history, lastActivity, profile: profile() } : null);
+addEventListener('pagehide', keepConversation);
+
 function endConversation() {
   if (!conversationId) return;
   const id = conversationId;
   conversationId = null;
   history = [];
+  session.set('rf_conv', null);
   fetch('/api/memory/end', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ conversationId: id }), keepalive: true })
     .catch(() => { /* the Worker summarizes stale conversations later anyway */ });
 }
@@ -223,7 +238,8 @@ function currentConversation() {
   lastActivity = Date.now();
   return conversationId;
 }
-addEventListener('pagehide', endConversation);
+// Closing or reloading the page no longer ends the conversation: it carries on if Pip is reopened
+// within 10 minutes, and the Worker summarizes it into memory once it goes quiet.
 
 // ---------- reminders, timers and nudges ----------
 // The Worker stores them; this screen rings them on time (wave, a sign above the face, and a
@@ -929,6 +945,36 @@ function maybeFirstRun() {
   return true;
 }
 
+// ---------- automatic updates ----------
+// Every deploy has a new version id (/api/health). When it changes, Pip reloads itself as soon as
+// it's idle, so new skills just work, including on an iPhone home screen app. The conversation
+// carries over (see keepConversation).
+let loadedVersion = null, reloadingForUpdate = false, updateWaiting = false;
+async function checkForUpdate() {
+  try {
+    const d = await (await fetch('/api/health', { cache: 'no-store' })).json();
+    if (!d.version) return;
+    if (!loadedVersion) { loadedVersion = d.version; return; }
+    if (d.version !== loadedVersion) updateWaiting = true;
+  } catch { /* offline: try later */ }
+  if (updateWaiting) maybeReloadForUpdate();
+}
+function idleEnoughToReload() {
+  return !busy && !mic && !face.speaking && !ringing && !pendingWake && sheet.classList.contains('hidden') &&
+    !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
+}
+function maybeReloadForUpdate() {
+  if (!updateWaiting || reloadingForUpdate || !idleEnoughToReload()) return;
+  reloadingForUpdate = true;
+  keepConversation();
+  session.set('rf_updated', Date.now());
+  location.reload();
+}
+setInterval(checkForUpdate, 5 * 60 * 1000);
+setInterval(maybeReloadForUpdate, 15 * 1000);
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
+checkForUpdate();
+
 // ---------- wake-up ----------
 paintChips(face.current);
 paintModes();
@@ -937,5 +983,12 @@ settingsReady.then(() => {
   if (wakeOn) setWake(true, { quiet: true }); // the mic prompt may appear again after a reload
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);
-  if (!maybeFirstRun()) face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
+  if (maybeFirstRun()) return;
+  const updated = session.get('rf_updated');
+  session.set('rf_updated', null);
+  if (updated && Date.now() - updated < 60000) {
+    face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 1.5 }]);
+    face.fx('jolt'); sfx.play('ting');
+    showCaption('Ooh, I just got an upgrade!');
+  } else face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
 });

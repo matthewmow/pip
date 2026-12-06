@@ -25,6 +25,8 @@
       "migrations_dir": "migrations"
     }
   ],
+  // Which deploy is running, so open Pip screens can notice an update and reload themselves.
+  "version_metadata": { "binding": "CF_VERSION_METADATA" },
   // Workers AI: Pip's hosted voice (Deepgram Aura-2). Billed to this Cloudflare account.
   "ai": { "binding": "AI" },
   "vars": {

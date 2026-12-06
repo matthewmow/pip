@@ -1,0 +1,4 @@
+# Always check for a newer copy (cheap: unchanged files come back as 304), so a reload
+# after a deploy always gets the new Pip, including on an iPhone home screen app.
+/*
+  Cache-Control: no-cache

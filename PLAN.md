@@ -37,6 +37,8 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | "What am I holding?" | both | tool | M8 |
 | Calendar awareness | work | tool | M9 |
 
+New skills just work: prompt skills are live on the next message after a deploy, and open screens (including the iPhone home screen app) reload themselves when idle to pick up new app code, keeping the conversation.
+
 Test tools (expression and behaviour tray, number-key shortcuts) show only for the owner, not invited testers.
 
 Ideas for later: let each skill be switched on or off in settings, and show "what can you do?" as a little skills card.
