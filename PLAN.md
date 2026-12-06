@@ -46,7 +46,7 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
-### M4b — One Pip everywhere (sign-in, settings sync, one voice) ✅ built, ⏳ needs dashboard setup + deploy
+### M4b — One Pip everywhere (sign-in, settings sync, one voice) ✅ live Dec 6, 2026 (auto-deploys from main)
 Goal: the same Pip, with the same voice, on my personal phone, the dedicated Pip phone, the laptop and any browser. Suggested order: sign-in, then settings sync, then the hosted voice. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
 
 Cloudflare dashboard (me, about 15 minutes):
@@ -77,10 +77,12 @@ One voice everywhere (hosted voice through the Worker):
 - [ ] If Aura doesn't sound like Pip, try ElevenLabs (separate account and key as a Worker secret; ~$0.04–0.08 per 1k characters as of Nov 2026). Skip OpenAI gpt-4o-mini-tts: scheduled to retire Jan 6, 2027
 - [x] Tests: `/api/tts` auth, length cap and error fallback with the AI binding mocked
 
-Try it:
+Try it (checked live in the desktop browser: sign-in, synced settings and the Aura voice all respond):
 - [ ] Sign in on the laptop, personal phone and dedicated phone; change the personality on one and see it on the others
 - [ ] Pip sounds identical on all three, and starts talking within the ~1.5 s target
 - [ ] iPhone home-screen app: confirm the login redirect works there (if it's finicky, sign in through Safari first)
+
+- [ ] Once every device is signed in through Access, remove the old ACCESS_TOKEN secret (`npx wrangler secret delete ACCESS_TOKEN`)
 
 Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
