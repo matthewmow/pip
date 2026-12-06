@@ -87,6 +87,12 @@ export function createSounds({ allowed = () => true, volume = 0.35 } = {}) {
       [0.55, 0.65, 0.75].forEach((at, i) => tone({ f0: 1568 + i * 220, at, dur: 0.25, gain: 0.15 }));
     },
     chime: () => { tone({ f0: 880, dur: 0.6, gain: 0.3 }); tone({ f0: 1318, at: 0.18, dur: 0.8, gain: 0.3 }); },
+    // An alarm: a bright three-note bell, twice. Rings even when sound effects are off.
+    alarm: () => {
+      for (const at of [0, 0.9]) {
+        [[1046, 0], [1318, 0.14], [1568, 0.28]].forEach(([f, d]) => { tone({ f0: f, at: at + d, dur: 0.55, gain: 0.45 }); tone({ f0: f * 2, at: at + d, dur: 0.3, gain: 0.12 }); });
+      }
+    },
     ding: () => { tone({ f0: 1046, dur: 0.25, gain: 0.25 }); tone({ f0: 1568, at: 0.09, dur: 0.3, gain: 0.25 }); },
     peek: () => { tone({ f0: 500, f1: 900, dur: 0.12, gain: 0.3 }); tone({ f0: 700, f1: 1300, at: 0.13, dur: 0.14, gain: 0.3 }); },
   };
@@ -123,6 +129,12 @@ export function createSounds({ allowed = () => true, volume = 0.35 } = {}) {
   return {
     unlock() { const c = ac(); if (c && c.state !== 'running') c.resume().catch(() => {}); },
     play(name) { if (FX[name] && ok()) { try { FX[name](); } catch { /* audio hiccup of its own */ } } },
+    // For things you asked for, like an alarm: ignores the sound-effects setting and quiet hours.
+    playAlways(name) {
+      if (!FX[name] || !ac()) return;
+      if (ctx.state !== 'running') ctx.resume().catch(() => {});
+      try { FX[name](); } catch { /* audio hiccup of its own */ }
+    },
     loop(name) {
       if (!LOOPS[name]) return () => {};
       const h = { on: true };

@@ -266,16 +266,34 @@ function maybeRing() {
   const line = isTimer ? (r.focus ? 'Break time! Nice focus session.' : `Time's up! ${r.text}.`) : `Hey! Reminder: ${r.text}.`;
   focusing = false; face.prop('headphones', dnd); countdownShown = false;
   face.sign(title);
-  if (!quiet) { sfx.play('chime'); face.set(isTimer ? 'happy' : 'surprised'); life.perform(isTimer && r.focus ? 'celebrate' : 'wave'); }
+  if (!quiet) { startAlarm(); face.set(isTimer ? 'happy' : 'surprised'); life.perform(isTimer && r.focus ? 'celebrate' : 'wave'); }
   $('ringText').textContent = isTimer ? `${title} (${r.text})` : `Reminder: ${r.text}`;
   $('ringSnooze').hidden = isTimer;
   ringbar.hidden = false;
   showCaption(line);
-  if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
-  else if (!quiet) fakeSpeak(line);
+  // Say it after the first bell.
+  setTimeout(() => {
+    if (ringing !== r) return;
+    if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
+    else if (!quiet) fakeSpeak(line);
+  }, quiet ? 0 : 1700);
   ringTimer = setTimeout(() => closeRing(), 5 * 60 * 1000); // left alone: put the sign away after 5 minutes
 }
+// The alarm sound rings even with sound effects off (you asked for it), every 6 seconds for up to
+// a minute or until Done / Snooze. Busy and privacy modes keep it silent.
+let alarmTimer = null;
+function startAlarm() {
+  let rings = 0;
+  const ring = () => {
+    if (!ringing || dnd || priv || rings++ >= 10) return;
+    sfx.playAlways('alarm');
+    alarmTimer = setTimeout(ring, 6000);
+  };
+  clearTimeout(alarmTimer);
+  ring();
+}
 function closeRing() {
+  clearTimeout(alarmTimer);
   clearTimeout(ringTimer);
   ringbar.hidden = true;
   face.sign(null);
