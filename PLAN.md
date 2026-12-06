@@ -46,8 +46,33 @@ Done when: a spoken back-and-forth feels quick enough to be fun (target: talking
 
 Done when: it remembers yesterday's conversation without me repeating it, and I can see and edit what it knows.
 
+### M4b — One Pip everywhere (sign-in and settings sync) ⏭ next, on the Windows machine
+Goal: the same Pip on my personal phone, the dedicated Pip phone, the laptop and any browser. Memory is already shared (it lives in D1). What's stuck in each browser today: the access token, personality, eye colour, voice, speak-replies toggle and the conversation in progress.
+
+Cloudflare dashboard (me, about 15 minutes):
+- [ ] Zero Trust: pick a team name (free plan covers under 50 users)
+- [ ] Login methods: add One-time PIN (email code), optionally Google
+- [ ] Protect Pip with an Access application: the Worker's Cloudflare Access option on its workers.dev URL, or a self-hosted app on a custom domain
+- [ ] Policy: allow only my email; long session (for example 1 month) so the dedicated phone stays signed in
+- [ ] Copy the application's AUD tag and the team domain into Worker vars `ACCESS_AUD` and `ACCESS_TEAM_DOMAIN`
+
+Code (Claude Code):
+- [ ] Worker verifies the `Cf-Access-Jwt-Assertion` header on `/api/*` (signature against the team's `/cdn-cgi/access/certs`, plus `aud` and expiry). Keep `ACCESS_TOKEN` as a fallback until every device has switched, then remove it
+- [ ] Settings in D1: new numbered migration with a `settings` table (key, value, updated_at); `GET` / `PUT /api/settings`; app loads settings at start and saves on change; works when `env.DB` is absent
+- [ ] Synced everywhere: personality, eye colour, speak replies. Stays per device (browser storage): voice (each device has different system voices) and, later, the default home/work profile (M6)
+- [ ] Settings sheet: drop the token field once Access is on; show the signed-in email and a sign-out link (`/cdn-cgi/access/logout`)
+- [ ] Optional: keep the active conversation on the server so a chat can continue on another device
+- [ ] Tests: JWT accepted and rejected (mocked keys), settings round trip, no-DB fallback
+- [ ] README: Access setup steps
+
+Try it:
+- [ ] Sign in on the laptop, personal phone and dedicated phone; change the personality on one and see it on the others
+- [ ] iPhone home-screen app: confirm the login redirect works there (if it's finicky, sign in through Safari first)
+
+Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory and settings.
+
 ### M5 — Personality engine (idle life)
-Pip should feel alive when nobody is talking to it. Suggested order: M5 → M6 → M7 → M8 → M9. M10 (hardware) is on hold.
+Pip should feel alive when nobody is talking to it. Suggested order: M4b → M5 → M6 → M7 → M8 → M9. M10 (hardware) is on hold.
 
 Engine:
 - [ ] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
