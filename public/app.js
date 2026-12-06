@@ -758,6 +758,14 @@ $('settingsForm').addEventListener('submit', async ev => {
   const where = synced ? ((await saveSyncedSettings()) ? '' : ' (on this device only for now)') : '';
   showCaption((changedPersona ? `Saved. Personality: ${persona().label}.` : 'Saved.') + where);
 });
+// On/off switches take effect (and sync) the moment they're flipped; no need to press Save.
+for (const [id, apply] of [
+  ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
+  ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
+  ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
+]) {
+  $(id).addEventListener('change', ev => { apply(ev.target.checked); if (synced) saveSyncedSettings(); });
+}
 $('testVoice').onclick = () => {
   voice.unlock();
   const v = voiceSel.value || '';
