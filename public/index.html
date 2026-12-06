@@ -31,6 +31,11 @@
   <button id="trayBtn" class="icon" aria-label="Show or hide test controls" hidden>☰</button>
 </div>
 
+<div id="video" class="video" hidden>
+  <div class="video-head"><span id="videoTitle">Video</span><button type="button" id="videoClose" aria-label="Stop the video">×</button></div>
+  <div class="video-frame"><iframe id="videoFrame" title="YouTube video" allow="autoplay; encrypted-media; picture-in-picture; fullscreen" allowfullscreen referrerpolicy="strict-origin-when-cross-origin"></iframe></div>
+</div>
+
 <div id="bottom">
   <div id="ringbar" class="ringbar" hidden role="alert">
     <span id="ringText"></span>
@@ -131,6 +136,7 @@
       <p id="notifyNote" class="note">Get reminders on this device even when Pip isn't open.</p>
     </div>
     <a id="memoryLink" class="linkrow" href="memory" hidden>What Pip remembers and reminders <span aria-hidden="true">→</span></a>
+    <a id="diaryLink" class="linkrow" href="diary" hidden>Pip's diary <span aria-hidden="true">→</span></a>
     <button type="button" id="meetAgain" class="linkrow plain">Get to know me again <span aria-hidden="true">→</span></button>
     <div class="actions">
       <button type="button" id="clearChat">Clear conversation</button>

@@ -10,6 +10,10 @@ export const EYE_COLORS = ['cyan', 'blue', 'green', 'purple', 'yellow', 'orange'
 
 export const RPS = ['rock', 'paper', 'scissors'];
 
+// Games the app draws on screen. Claude starts one with the express tool's "game" field; the
+// browser runs it (so moves are checked and Pip can't cheat). Keep in sync with public/games.js.
+export const GAMES = ['tictactoe'];
+
 export const SKILLS = [
   { id: 'chat', name: 'Chat and answers', where: 'both', how: 'prompt' },
   { id: 'search', name: 'Web search', where: 'both', how: 'tool' },
@@ -50,6 +54,30 @@ export const SKILLS = [
     prompt: () => 'Compliments: when someone asks for one or needs a lift, give a delightfully dramatic but specific compliment, like a sports announcer or a nature documentary narrator.',
   },
   {
+    id: 'tictactoe', name: 'Tic-tac-toe on screen', where: 'both', how: 'tool + app',
+    prompt: () => 'Tic-tac-toe: when they want to play, set "game" to "tictactoe" and say something brief like "You\'re X, go first!" The board appears on your screen and the app runs the game, moves and score, so don\'t play it out in words.',
+  },
+  {
+    id: 'video', name: 'YouTube videos and music', where: 'both', how: 'tool + app',
+    prompt: ({ work }) => `Videos and music: if asked to play a video or some music, search the web for a matching YouTube video and put its youtube.com or youtu.be link in "video" with a short title, then say what you're putting on. Prefer official uploads, and long streams for background music like lo-fi.${work ? ' At work, keep it to short clips unless they ask for background music.' : ''} To stop a video, set "stop_video". Never make up a link: if you can't find one, say so.`,
+  },
+  {
+    id: 'games', name: '20 questions, would-you-rather and story adventures', where: 'both', how: 'prompt',
+    prompt: () => 'Word games: 20 questions (you think of something and answer yes or no, counting their questions, or you guess theirs), would-you-rather (silly, never gross or mean), and choose-your-own-adventure stories told in short beats with two choices each turn. Show a counter or score on your sign when it helps.',
+  },
+  {
+    id: 'diary', name: 'Pip\'s diary', where: 'both', how: 'app + prompt',
+    prompt: () => 'Your diary: each day you write a short, funny diary entry about your day (they can read it on the Diary page in settings). If they ask about your diary, read or sum up your latest entry, which is given at the end of these instructions when you have one.',
+  },
+  {
+    id: 'weather', name: 'Dressing for the weather', where: 'both', how: 'app',
+    prompt: () => 'Weather: you know the current weather where they are (given at the end of these instructions) and dress for it now and then (sunglasses, umbrella, scarf). Mention it only when it fits, like a morning hello.',
+  },
+  {
+    id: 'morning', name: 'Morning hello', where: 'both', how: 'app + prompt',
+    prompt: () => 'Morning hello: the first time they open you each day the app sends a note in parentheses. Greet them warmly in two or three short sentences: the weather in a few words, one fun fact or something to look forward to, and an upcoming reminder if there is one.',
+  },
+  {
     id: 'mood', name: 'Guess the mood', where: 'both', how: 'prompt',
     prompt: () => 'Mood guess: if asked to guess how someone feels, make a playful guess from what they said (you can\'t see them yet) and ask if you got it.',
   },
@@ -59,7 +87,7 @@ export const SKILLS = [
 // cached; anything per-turn (like the rock-paper-scissors throw) goes in the live part of the prompt.
 export function skillsPrompt(profile = 'home', { personalities = [] } = {}) {
   const lines = SKILLS.filter(s => s.prompt && (s.where === 'both' || s.where === profile))
-    .map(s => '- ' + s.prompt({ personalities }));
+    .map(s => '- ' + s.prompt({ personalities, work: profile === 'work' }));
   return `Skills you can use when they fit (don't list them unless asked what you can do):\n${lines.join('\n')}`;
 }
 

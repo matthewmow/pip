@@ -5,6 +5,7 @@ import { createLife } from './personality.js';
 import { createReminders, enablePush, disablePush, pushState, pushSupported } from './reminders.js';
 import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
+import { createTicTacToe } from './games.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -23,6 +24,7 @@ const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak'
 const profile = () => (store.get('rf_profile') === 'work' ? 'work' : 'home');
 // Busy (headphones, quiet) and privacy (mic off, asleep) are per device too.
 let dnd = store.get('rf_busy') === 'on', priv = store.get('rf_private') === 'on';
+let gameOn = false, videoOn = false, wx = null; // a game or video on screen; the weather outside
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null, owner: true, name: '' };
 let notInvited = false;
@@ -70,7 +72,8 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || dnd || priv || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
+  weather: () => wx,
 });
 window.life = life; // life.perform('dance') from the console
 
@@ -113,6 +116,7 @@ fetch('/api/health').then(r => r.json()).then(d => {
   personas = Array.isArray(d.personalities) ? d.personalities : [];
   defaultPersona = d.defaultPersonality || defaultPersona;
   $('memoryLink').hidden = !d.memory;
+  $('diaryLink').hidden = !d.memory;
   tts = { on: !!d.tts, speakers: Array.isArray(d.speakers) ? d.speakers : [], defaultSpeaker: d.defaultSpeaker || 'luna' };
   account.mode = d.auth || account.mode;
   configureVoice();
@@ -341,6 +345,7 @@ const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good qu
 // spoken while the rest is still on its way.
 async function send(text) {
   if (busy || priv || !text.trim()) return;
+  if (ttt.active && ttt.handleText(text)) { touch(); return; } // a move, rematch or quit: no need to ask Claude
   touch();
   const activity = heldActivity; heldActivity = null;
   busy = true; $('sendBtn').disabled = true;
@@ -415,6 +420,9 @@ async function send(text) {
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
     if (reply.sign) holdSign(reply.sign);
+    if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
+    if (reply.video) showVideo(reply.video);
+    if (reply.stopVideo) closeVideo();
     if (reply.restyle) restyle(reply.restyle);
     if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
     if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
@@ -443,6 +451,67 @@ $('chat').addEventListener('submit', ev => {
   hush();
   send(text);
 });
+
+// ---------- games, videos, weather and the morning hello (M11) ----------
+// Pip says a short line (spoken if speaking is on) without asking Claude.
+function quickLine(line, act) {
+  showCaption(line);
+  if (act) life.perform(act);
+  if (voiceOn()) voice.say(line, { voice: store.get('rf_voice'), ...persona()?.voice, onStart: () => face.speak(true), onEnd: () => face.speak(false) });
+  else fakeSpeak(line);
+}
+const ttt = createTicTacToe({
+  face,
+  say: (line, act) => quickLine(line, act),
+  sign: text => holdSign(text, 6000),
+  onChange: on => { gameOn = on; if (on) { life.stop(); hush(); } },
+  onEnd: ({ result, score }) => { heldActivity = `playing tic-tac-toe with them (${result}; ${score})`; },
+});
+window.ttt = ttt;
+
+// YouTube on screen: the video sits up top and Pip peeks over the bottom edge.
+const videoBox = $('video');
+function showVideo({ id, title }) {
+  if (!/^[\w-]{11}$/.test(id || '')) return;
+  life.stop();
+  videoOn = true;
+  $('videoTitle').textContent = title || 'Video';
+  $('videoFrame').src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1`;
+  videoBox.hidden = false;
+  face.hide(.62); face.set('happy');
+}
+function closeVideo() {
+  if (!videoOn) return;
+  videoOn = false;
+  $('videoFrame').src = 'about:blank';
+  videoBox.hidden = true;
+  face.hide(0);
+}
+$('videoClose').onclick = () => closeVideo();
+setInterval(() => { if (videoOn && !face.speaking) face.hide(.62); }, 1000); // stay peeking even after a little performance
+
+// The weather outside (Open-Meteo via the Worker): rain or snow falls past the face, and Pip
+// dresses for it now and then (the "weather" behaviour in personality.js).
+async function loadWeather() {
+  try {
+    const res = await fetch('/api/weather', { headers: authHeaders() });
+    if (!res.ok) return;
+    wx = (await res.json()).weather || null;
+    face.sky(wx && ['rain', 'storm'].includes(wx.kind) ? 'rain' : wx?.kind === 'snow' ? 'snow' : null);
+  } catch { /* offline */ }
+}
+setInterval(loadWeather, 30 * 60 * 1000);
+
+// Morning hello: the first time this device opens Pip each day (5am to 1pm), Pip greets you.
+const MORNING_NOTE = '(Morning hello: this is the first time they have opened you today. Greet them, mention the weather in a few words, and share one fun fact or something to look forward to.)';
+function maybeMorningHello() {
+  const now = new Date(), today = now.toLocaleDateString('en-CA');
+  if (store.get('rf_morning') === today || now.getHours() < 5 || now.getHours() >= 13) return false;
+  if (priv || dnd || notInvited || store.get('rf_onboarded') !== 'done') return false;
+  store.set('rf_morning', today);
+  setTimeout(() => { if (!busy && !mic && !priv && !dnd) send(MORNING_NOTE); }, 2500);
+  return true;
+}
 
 // ---------- home / work, busy and privacy ----------
 const busyBtn = $('busyBtn'), privBtn = $('privBtn');
@@ -960,7 +1029,7 @@ async function checkForUpdate() {
   if (updateWaiting) maybeReloadForUpdate();
 }
 function idleEnoughToReload() {
-  return !busy && !mic && !face.speaking && !ringing && !pendingWake && sheet.classList.contains('hidden') &&
+  return !busy && !mic && !face.speaking && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
     !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
 }
 function maybeReloadForUpdate() {
@@ -983,6 +1052,7 @@ settingsReady.then(() => {
   if (wakeOn) setWake(true, { quiet: true }); // the mic prompt may appear again after a reload
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);
+  loadWeather();
   if (maybeFirstRun()) return;
   const updated = session.get('rf_updated');
   session.set('rf_updated', null);
@@ -990,5 +1060,8 @@ settingsReady.then(() => {
     face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 1.5 }]);
     face.fx('jolt'); sfx.play('ting');
     showCaption('Ooh, I just got an upgrade!');
-  } else face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
+  } else {
+    face.play([{ name: 'sleepy', dur: 1.3 }, { name: 'surprised', dur: .4 }, { name: 'happy', dur: 1.2 }]);
+    maybeMorningHello();
+  }
 });
