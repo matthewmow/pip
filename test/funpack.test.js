@@ -96,3 +96,11 @@ test('diary API writes then lists; weather API needs sign-in like everything els
   const w = await (await worker.fetch(new Request('http://local/api/weather'), { ...env, ACCESS_TOKEN: 'secret' })).json();
   assert.equal(w.error, 'unauthorized');
 });
+
+test('videos are checked with YouTube before they reach the screen', async () => {
+  const { checkYoutube } = await import('../src/worker.js');
+  assert.deepEqual(await checkYoutube({ id: 'jfKfPfyJRdk', title: 'x' }, async () => new Response(JSON.stringify({ title: 'lofi hip hop radio' }))), { id: 'jfKfPfyJRdk', title: 'lofi hip hop radio' });
+  assert.equal(await checkYoutube({ id: 'deadvideo01' }, async () => new Response('Not Found', { status: 404 })), null);
+  assert.equal(await checkYoutube({ id: 'noembed0001' }, async () => new Response('Unauthorized', { status: 401 })), null);
+  assert.deepEqual(await checkYoutube({ id: 'jfKfPfyJRdk', title: 't' }, async () => { throw new Error('offline'); }), { id: 'jfKfPfyJRdk', title: 't' });
+});

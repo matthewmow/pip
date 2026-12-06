@@ -422,6 +422,7 @@ async function send(text) {
     if (reply.sign) holdSign(reply.sign);
     if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
     if (reply.video) showVideo(reply.video);
+    if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
     if (reply.stopVideo) closeVideo();
     if (reply.restyle) restyle(reply.restyle);
     if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
