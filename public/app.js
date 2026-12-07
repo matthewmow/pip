@@ -409,15 +409,17 @@ async function send(text) {
   face.set('thinking');
 
   const speaking = voiceOn(), splitter = voice.sentenceSplitter();
-  let speaker = null, said = '';
+  let speaker = null, said = '', voiced = false;
+  voice.takeTrace(); // start this reply's sound trace fresh (sendDiag reports it)
+  const sentAt = Date.now(), via = lastViaVoice ? 'voice' : 'typed';
   const speak = sentence => {
     if (!speaking || !sentence?.trim()) return;
     speaker ??= voice.createSpeaker({
       voice: store.get('rf_voice'),
       ...persona()?.voice, // rate and pitch to suit the personality
-      onStart: () => face.speak(true),
+      onStart: () => { voiced = true; face.speak(true); },
       onPause: () => face.speak(false), // quiet while a search runs
-      onEnd: () => { face.speak(false); settleLater(); },
+      onEnd: () => { face.speak(false); settleLater(); sendDiag({ via, ms: Date.now() - sentAt, voiced, said: said.slice(0, 50) }); },
     });
     speaker.push(sentence);
   };
@@ -499,6 +501,15 @@ async function send(text) {
     settleLater();
     setTimeout(maybeRing, 1500); // a reminder that came due mid-reply rings once Pip is done talking
   }
+}
+
+// Device test pass: after each spoken reply, send what the audio did to the Worker log
+// (`npm run tail`), so a silent reply on the phone can be explained without a console.
+// Turn off with localStorage rf_diag = 'off'.
+function sendDiag(info) {
+  if (store.get('rf_diag') === 'off') return;
+  const body = { ...info, wake: wake.state, mic: !!mic, vis: document.visibilityState, check: voice.soundCheck(), trace: voice.takeTrace() };
+  fetch('/api/diag', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body), keepalive: true }).catch(() => {});
 }
 
 $('chat').addEventListener('submit', ev => {

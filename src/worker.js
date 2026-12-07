@@ -669,6 +669,16 @@ async function peopleApi(request, env, path) {
 }
 
 // ---------- /api/weather and /api/diary ----------
+// POST /api/diag — a sound trace from a screen, logged for `npm run tail` and not stored anywhere.
+async function diagApi(request, env) {
+  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  const text = (await request.text()).slice(0, 8000);
+  console.log('diag', who.uid, text);
+  return new Response(null, { status: 204 });
+}
+
 async function weatherApi(request, env) {
   const who = await whoIs(request, env);
   if (who.error) return who.error;
@@ -737,6 +747,7 @@ export default {
     if (pathname === '/api/settings') return settingsApi(request, env);
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/weather') return weatherApi(request, env);
+    if (pathname === '/api/diag') return diagApi(request, env);
     if (pathname === '/api/diary') return diaryApi(request, env);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
     if (pathname.startsWith('/api/push/')) return pushApi(request, env, pathname);

@@ -73,10 +73,20 @@ export function setRecordingCheck(fn) { recording = fn; }
 export function audioMode(mode) {
   const s = globalThis.navigator?.audioSession;
   if (!s) return false;
-  if (mode === 'play' && recording()) return false;
+  if (mode === 'play' && recording()) { note('mode-refused', { want: mode }); return false; }
   const want = mode === 'record' ? 'play-and-record' : 'playback';
-  try { if (s.type !== want) s.type = want; return true; } catch { return false; } // older value set
+  try { if (s.type !== want) { s.type = want; note('mode', { want }); } return true; } catch { note('mode-failed', { want }); return false; } // older value set
 }
+
+// ---------- sound trace ----------
+// What the audio did, step by step, so a silent reply on the phone can be explained afterwards
+// (app.js sends it to the Worker log). Small and in memory only.
+const trace = [];
+function note(what, extra) {
+  trace.push({ ms: Date.now() % 1e6, what, ctx: actx?.state || 'none', session: globalThis.navigator?.audioSession?.type || 'none', ...extra });
+  if (trace.length > 60) trace.shift();
+}
+export function takeTrace() { return trace.splice(0); }
 
 // ---------- speaking ----------
 let voices = [];
@@ -172,6 +182,7 @@ async function loadClip(text, voiceName, signal) {
     if (res.status === 429 || res.status === 503) hostedRestUntil = Date.now() + 10 * 60 * 1000;
     const detail = (await res.json().catch(() => null))?.detail;
     lastError = `tts HTTP ${res.status}${detail ? `: ${detail}` : ''}`;
+    note('clip-http', { status: res.status });
     throw new Error(lastError);
   }
   const bytes = await res.arrayBuffer();
@@ -193,14 +204,18 @@ function playClip(buffer, started, done, rate = 1) {
   src.playbackRate.value = rate;
   src.connect(analyser);
   let ended = false;
-  const finish = () => { if (ended) return; ended = true; playing = Math.max(0, playing - 1); clearTimeout(safety); done(); };
-  const safety = setTimeout(finish, buffer.duration / rate * 1000 + 3000);
-  src.onended = finish;
+  const finish = why => { if (ended) return; ended = true; playing = Math.max(0, playing - 1); clearTimeout(safety); note('clip-end', { why, peak }); done(); };
+  const safety = setTimeout(() => finish('safety'), buffer.duration / rate * 1000 + 3000);
+  src.onended = () => finish('ended');
   playing++;
   src.start();
+  // Loudness actually reaching the analyser: zero means the clip "played" but nothing came out of the graph.
+  let peak = 0;
+  const probe = setInterval(() => { if (ended) return clearInterval(probe); peak = Math.max(peak, Math.round((level() || 0) * 100)); }, 100);
+  note('clip-play', { secs: Math.round(buffer.duration * 10) / 10 });
   lastEngine = 'hosted';
   started();
-  return () => { try { src.stop(); } catch { /* already stopped */ } finish(); };
+  return () => { try { src.stop(); } catch { /* already stopped */ } finish('stopped'); };
 }
 
 // iOS and some desktop browsers only allow sound that starts inside a user gesture.
@@ -208,6 +223,7 @@ function playClip(buffer, started, done, rate = 1) {
 let unlocked = false;
 export function unlock() {
   const c = audioCtx();
+  note('unlock');
   if (c) {
     c.resume?.().catch?.(() => {});
     const src = c.createBufferSource(); // a silent blip inside the gesture unlocks iOS audio
@@ -241,6 +257,7 @@ function utter(text, { voice, rate, pitch }, started, done) {
   let ended = false, safety = null;
   const finish = () => { if (ended) return; ended = true; clearTimeout(safety); done(); };
   u.onstart = () => {
+    note('device-start');
     lastEngine = 'device';
     started();
     // ~170 words a minute at rate 1, plus slack.
@@ -248,10 +265,11 @@ function utter(text, { voice, rate, pitch }, started, done) {
     safety = setTimeout(finish, (words / (2.8 * rate)) * 1000 + 4000);
   };
   u.onend = finish;
-  u.onerror = ev => { lastError = `speech ${ev?.error || 'error'}`; finish(); };
+  u.onerror = ev => { lastError = `speech ${ev?.error || 'error'}`; note('device-error', { err: ev?.error }); finish(); };
+  note('device-say');
   synth.speak(u);
   // If speech never starts (blocked, no voices), don't leave the face hanging.
-  setTimeout(() => { if (!ended && !synth.speaking && !synth.pending) finish(); }, 2500);
+  setTimeout(() => { if (!ended && !synth.speaking && !synth.pending) { note('device-never-started'); finish(); } }, 2500);
   return finish;
 }
 
@@ -307,6 +325,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
     if (!item.clip) return browserSay(item.text);
     item.clip.then(async buffer => {
       if (finished) return;
+      note('clip-ready');
       // iOS suspends the context between gestures, and again when a microphone comes and goes.
       const c = audioCtx();
       // On iOS, resume() outside a gesture can stay pending forever; give up quickly and let
@@ -314,9 +333,10 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
       if (c && c.state !== 'running') await within(c.resume(), RESUME_TIMEOUT_MS, 'resume timeout').catch(() => {});
       if (finished) return;
       try { stopAudio = playClip(buffer, begin, next, hostedRate); }
-      catch { browserSay(item.text); }
+      catch { note('clip-locked'); browserSay(item.text); }
     }, err => {
       if (finished) return;
+      note('clip-failed', { err: err.message });
       lastError = err.message;
       console.warn('hosted voice failed, using browser voice:', err.message);
       browserSay(item.text);
@@ -325,6 +345,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
   const me = { finish: finishAll }; // what stopSpeaking() calls
 
   if (!canSpeak && !useHosted()) return { push() {}, end: onEnd, stop: onEnd };
+  note('speaker', { hosted: useHosted() });
   audioMode('play'); // about to make noise: claim the session now, so iOS routes it as media
   stopSpeaking();
   current = me;
