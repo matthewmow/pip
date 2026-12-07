@@ -218,8 +218,13 @@ export function createFace(canvas, opts = {}) {
     const col = `rgb(${cur.col.map(v => Math.round(v))})`;
     const b = blinkAmt(now, slow), sp = 170 - Math.abs(gx) * 10;
     const wk = winkAmt(now);
-    drawEye(-sp, cur.scaleL * (1 + gx * .07) * fo.squash, cur.lidL, cur.lidTilt, b, col, now);
-    drawEye(sp, cur.scaleR * (1 - gx * .07) * fo.squash, cur.lidR, -cur.lidTilt, Math.max(b, wk), col, now);
+    // Whichever eye is smaller (a curious look, a shrug, glancing to one side) shrinks another 10%,
+    // eased in over the first few percent of difference so equal eyes stay equal.
+    let sL = cur.scaleL * (1 + gx * .07), sR = cur.scaleR * (1 - gx * .07);
+    const shrink = 1 - .1 * Math.min(1, Math.abs(sL - sR) / .04);
+    if (sL < sR) sL *= shrink; else sR *= shrink;
+    drawEye(-sp, sL * fo.squash, cur.lidL, cur.lidTilt, b, col, now);
+    drawEye(sp, sR * fo.squash, cur.lidR, -cur.lidTilt, Math.max(b, wk), col, now);
     // Mouth sits below the eyes and is sized against them: about 80% of an eye's width
     // when closed, opening to about a third of an eye's height.
     const by = cur.h * .5 + 22, my0 = by + 46;
