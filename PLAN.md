@@ -329,6 +329,28 @@ Done when: Pip notices me sit down, greets me by name once a day, greets Griffin
 - [ ] Photo booth (needs M8 camera): Pip strikes a pose, snaps a picture with you, adds a caption; opt-in, nothing saved without asking
 - [ ] Morning hello when Pip *sees* you (M8) and with your first meeting (M9)
 
+### M12 — Pip to Pip: friends and messages (planned Dec 7, 2026)
+Everyone's Pip runs on this one Worker, and each person is already known by their sign-in email (the members table), so friends are people on this Pip, and nobody ever types or says an email. Who's here: Matt (owner) and Ellie; Griffin and Dana have asked for their own Pips.
+
+**First: invite Griffin and Dana** (Matt, in settings → People: their email and the name Pip should use). Check that the Cloudflare Access policy lets their emails sign in too, or Access stops them before Pip's invite check. Members get `MEMBER_DAILY_CHATS` (150) chats a day.
+
+**Friends**
+- [ ] Migration: `friends` (user_id, friend_id, name_for_friend, status pending/accepted, created_at), one row each way, so each side picks their own name for the other ("Dad", "Griffin")
+- [ ] Settings → Friends: pick from people on this Pip by name → a request. Their Pip asks next time they're around ("Matt wants to connect Pips. Okay?"), answered by voice (a new express field) or a tap. Both sides must agree
+- [ ] The owner sees every friendship and can remove one; a member under 18 (a flag on the member, set by the owner) can only add friends the owner approves
+- [ ] Friend names go in the live prompt, so "tell Griffin…" resolves to the right person
+
+**Messages**
+- [ ] "Hey Pip, tell Griffin I'm proud of his game today" → express field `message: { to, text }` (to = a friend's name; anything else, Pip says it doesn't know them). Saved in a `messages` table (from, to, text, created_at, delivered_at) with `user_id`, like every table
+- [ ] Delivery rides on the existing 30-second `/api/reminders` check-in (no new polling), and a push notification when none of their screens is open (same VAPID path as reminders)
+- [ ] Their Pip says "Message from Dad: I'm proud of your game today!" in Pip's voice: the exact words, with only "Message from…" added. Shown as a card too, so it's not missed if the sound is off. Waits while they're busy, private, in a game or a video
+- [ ] Replying works naturally ("tell him thanks!"); a "what messages do I have?" question reads any they missed
+- [ ] Short (about 300 characters), text only, upbeat; kept 30 days, then deleted
+- [ ] Later, with M8 recognition: hold a message until Pip actually sees them, then deliver it
+- [ ] Later, only if someone runs their own separate Pip server: friend codes or links between servers (not needed for family)
+
+Done when: I say "tell Griffin dinner's ready" and his Pip says "Message from Dad: dinner's ready!" within a minute, and he can answer back by voice.
+
 ### Answers and lookups
 - [x] Answers questions like an assistant, not just chat (prompt)
 - [x] Web search for live info (weather, scores, odds, news) via Anthropic's server-side tool; location from Cloudflare; Pip says "let me check" while it searches
