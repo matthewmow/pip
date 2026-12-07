@@ -926,12 +926,13 @@ $('testVoice').onclick = () => {
   // voice or no device voices at all, and from the outside they all look the same.
   const note = $('voiceNote');
   let started = false;
+  voice.clearSoundCheck();
   note.hidden = false;
   note.textContent = 'Testing…';
   setTimeout(() => {
     const d = voice.soundCheck();
     note.textContent = started
-      ? `Sound sent using ${d.hosted ? 'Pip’s own voice' : 'this device’s voice'}. Heard nothing? Check the side switch and the volume.`
+      ? `Spoke with ${d.engine === 'hosted' ? 'Pip’s own voice' : 'this device’s voice'}${d.lastError ? ` — Pip’s voice failed: ${d.lastError}` : '.'}`
       : `Nothing started: ${d.hosted ? 'Pip’s voice' : 'device voice'}, audio ${d.ctx}, session ${d.session}, ${d.voices} device voices` +
         `${d.canSpeak ? '' : ', no speech support'}${d.resting ? ', hosted voice resting' : ''}${d.lastError ? ` — ${d.lastError}` : ''}`;
   }, 2600);

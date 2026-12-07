@@ -99,7 +99,7 @@ function pickVoice(name) {
 // setHostedVoice({ voice: 'luna', headers: () => ({...}) }) turns it on; setHostedVoice(null) off.
 // After a 429 (daily limit) or 503 (off on the server) it rests for 10 minutes, using browser voices.
 const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-let hosted = null, hostedRestUntil = 0, lastError = '';
+let hosted = null, hostedRestUntil = 0, lastError = '', lastEngine = '';
 let actx = null, analyser = null, levelBuf = null, playing = 0;
 
 // Why Pip might be silent, in one short line for the Test button in settings. Guessing at this
@@ -108,9 +108,11 @@ export function soundCheck() {
   const s = globalThis.navigator?.audioSession;
   return {
     hosted: hostedActive(), canSpeak, voices: voices.length, ctx: actx?.state || 'none',
-    session: s ? s.type : 'none', resting: hostedRestUntil > Date.now(), lastError,
+    session: s ? s.type : 'none', resting: hostedRestUntil > Date.now(), lastError, engine: lastEngine,
   };
 }
+// Forget the last attempt, so the Test button reports this try and not an old one.
+export function clearSoundCheck() { lastError = ''; lastEngine = ''; }
 
 export function setHostedVoice(cfg) { hosted = cfg?.voice ? { url: '/api/tts', ...cfg } : null; }
 export const hostedActive = () => !!(hosted && AC && Date.now() >= hostedRestUntil);
@@ -171,6 +173,7 @@ function playClip(buffer, started, done, rate = 1) {
   src.onended = finish;
   playing++;
   src.start();
+  lastEngine = 'hosted';
   started();
   return () => { try { src.stop(); } catch { /* already stopped */ } finish(); };
 }
@@ -213,6 +216,7 @@ function utter(text, { voice, rate, pitch }, started, done) {
   let ended = false, safety = null;
   const finish = () => { if (ended) return; ended = true; clearTimeout(safety); done(); };
   u.onstart = () => {
+    lastEngine = 'device';
     started();
     // ~170 words a minute at rate 1, plus slack.
     const words = text.trim().split(/\s+/).length;
