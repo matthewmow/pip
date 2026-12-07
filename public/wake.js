@@ -100,6 +100,7 @@ export async function createSpotter({ keywords = KEYWORDS, threshold = KEYWORD_T
 
 export function createWake({ onWake = () => {}, onBang = () => {}, onState = () => {}, keywords = KEYWORDS, threshold = KEYWORD_THRESHOLD } = {}) {
   let spotter = null, media = null, ctx = null, node = null, src = null;
+  let needsTap = false;
   let state = 'off', wanted = false, lastWake = 0, lastBang = 0, avg = 0;
   const set = s => { if (s !== state) { state = s; onState(s); } };
 
@@ -148,7 +149,9 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       try {
         await ensureSpotter();
         if (!wanted) { set('off'); return false; }
+        if (media && !media.getTracks().every(t => t.readyState === 'live')) closeMic(); // iOS can end a held stream
         if (!media) await openMic();
+        else { media.getTracks().forEach(t => { t.enabled = true; }); await ctx?.resume().catch(() => {}); }
         spotter.reset();
         set('listening');
         return true;
@@ -160,8 +163,22 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       }
     },
     // Free the mic (Pip is listening through speech recognition, or talking) without unloading the model.
-    pause() { if (state === 'listening' || state === 'loading') { closeMic(); set('paused'); } },
-    async resume() { if (wanted && state === 'paused') return this.start(); return false; },
+    // Soft pause (default) keeps the permission-granted stream open but silent, so resuming never asks for
+    // the mic again (iOS re-prompts on every getUserMedia). { release: true } frees it for speech recognition.
+    pause({ release = false } = {}) {
+      if (state !== 'listening' && state !== 'loading') return;
+      if (release) closeMic();
+      else { media?.getTracks().forEach(t => { t.enabled = false; }); ctx?.suspend().catch(() => {}); }
+      set('paused');
+    },
+    // Resuming without a tap can be refused; stay paused so the next tap retries instead of dying in 'error'.
+    async resume() {
+      if (!wanted || state !== 'paused') return false;
+      try { return await this.start(); }
+      catch (err) { if (err?.name === 'NotAllowedError' || err?.name === 'NotFoundError') { set('paused'); needsTap = true; } throw err; }
+    },
+    get needsTap() { return needsTap; },
+    clearNeedsTap() { needsTap = false; },
     stop() { wanted = false; closeMic(); set('off'); },
   };
 }

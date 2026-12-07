@@ -622,9 +622,12 @@ function wakeWanted() {
 // Keep the listener in step with what Pip is doing.
 setInterval(() => {
   if (!wakeOn) return;
-  if (wakeWanted()) { if (wake.state === 'paused') wake.resume().catch(() => {}); }
+  if (wakeWanted()) { if (wake.state === 'paused' && !wake.needsTap) wake.resume().catch(() => {}); }
   else if (wake.state === 'listening') wake.pause();
 }, 400);
+
+// A refused background resume is retried on the next tap (a gesture lets the mic open).
+addEventListener('pointerdown', () => { if (wakeOn && wake.needsTap) { wake.clearNeedsTap(); if (wakeWanted()) wake.resume().catch(() => {}); } }, true);
 
 function heardWake() {
   if (!wakeWanted()) return;
@@ -676,7 +679,7 @@ let mic = null; // active listen session
 
 function startListening({ auto = false } = {}) {
   if (mic || busy || priv || !voice.canListen) return;
-  wake.pause(); // one microphone at a time
+  wake.pause({ release: true }); // one microphone at a time
   touch();
   voice.unlock();
   hush();
