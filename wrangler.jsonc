@@ -45,36 +45,7 @@
     // Contact the push services see on notifications (a URL or mailto:).
     "PUSH_SUBJECT": "https://pip.saltmarshai.com"
   }
-  // Test builds: `npx wrangler preview` on a branch (Workers Builds runs it for non-main branches).
-  // Previews do not inherit anything above, so each binding is repeated here. Deliberately left out:
-  // cron triggers and the custom-domain route (production only). The D1 database is production's own,
-  // so a test build sees and writes Pip's real memory (see CLAUDE.md, "Test builds").
-  // Preview secrets (never commit these), set once for every new Preview:
-  //   npx wrangler preview base-config secret put ANTHROPIC_API_KEY
-  //   npx wrangler preview base-config secret put ACCESS_TOKEN
-  "previews": {
-    "vars": {
-      "MODEL": "claude-haiku-5-5",
-      "ROBOT_NAME": "Pip",
-      "OWNER_EMAIL": "zpkyqv8smn@privaterelay.appleid.com",
-      "MEMBER_DAILY_CHATS": "150",
-      // With these set and no Access app on the preview address, only the ACCESS_TOKEN secret gets in.
-      "POLICY_AUD": "f88b9de2e7c90854cf9edef43f123133375963b1ebf6026c7fab749d4f5baa07",
-      "TEAM_DOMAIN": "https://saltmarshai.cloudflareaccess.com",
-      "TTS_DAILY_CHARS": "30000",
-      "PUSH_SUBJECT": "https://pip.saltmarshai.com"
-    },
-    "d1_databases": [
-      {
-        "binding": "DB",
-        "database_name": "pip-memory",
-        "database_id": "05f6938e-9d85-4da4-a6d5-ac4ec1e2faa7"
-      }
-    ],
-    "version_metadata": { "binding": "CF_VERSION_METADATA" },
-    "ai": { "binding": "AI" }
-  }
-  // Production secrets (never commit these): ANTHROPIC_API_KEY, ACCESS_TOKEN (optional once Access is on)
+  // Secrets (never commit these): ANTHROPIC_API_KEY, ACCESS_TOKEN (optional once Access is on)
   //   npx wrangler secret put ANTHROPIC_API_KEY
   //   npx wrangler secret put ACCESS_TOKEN
 }
