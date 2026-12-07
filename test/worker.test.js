@@ -167,3 +167,11 @@ test('acts Claude can ask for match the performances in personality.js', async (
   });
   assert.deepEqual([...marked].sort(), [...ACTS].sort());
 });
+
+test('expect_reply passes through only as a boolean', () => {
+  const mk = v => parseReply({ content: [{ type: 'tool_use', name: 'express', input: { emotion: 'happy', say: 'Want a reminder?', expect_reply: v } }] });
+  assert.equal(mk(true).expectReply, true);
+  assert.equal(mk(false).expectReply, false);
+  assert.equal('expectReply' in mk('yes'), false);
+  assert.equal('expectReply' in parseReply({ content: [{ type: 'tool_use', name: 'express', input: { emotion: 'happy', say: 'Hi' } }] }), false);
+});

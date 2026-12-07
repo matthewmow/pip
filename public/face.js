@@ -78,6 +78,7 @@ export function createFace(canvas, opts = {}) {
   // Room taken from the sides, e.g. a video on one half of a landscape screen: the face then centres
   // and sizes itself in what is left.
   const sideInset = opts.sideInset || (() => ({ left: 0, right: 0 }));
+  const outline = !!opts.outline; // hollow eyes: the sign that this is a test build, not the real Pip
   const onChange = opts.onChange || (() => {});
 
   let W = 0, H = 0, dpr = 1;
@@ -175,11 +176,13 @@ export function createFace(canvas, opts = {}) {
     const w = cur.w * sc, h = Math.max(4, cur.h * sc * (1 - .93 * blink)),
       r = Math.min(cur.r * sc, w / 2, h / 2), hw = w / 2, hh = h / 2;
     ctx.save(); ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.fillStyle = col;
+    ctx.strokeStyle = col; ctx.lineWidth = 9; ctx.lineJoin = 'round';
+    const paint = () => (outline ? ctx.stroke() : ctx.fill());
     const hA = cur.heart;
-    if (hA < .99) { ctx.globalAlpha = 1 - hA; rr(cx - hw, -hh, w, h, r); ctx.fill(); }
+    if (hA < .99) { ctx.globalAlpha = 1 - hA; rr(cx - hw, -hh, w, h, r); paint(); }
     if (hA > .01) {
       const beat = 1 + .07 * Math.max(0, Math.sin(now / 170));
-      ctx.globalAlpha = hA; heartPath(cx, 0, w * 1.08 * beat, h * .95 * beat); ctx.fill();
+      ctx.globalAlpha = hA; heartPath(cx, 0, w * 1.08 * beat, h * .95 * beat); paint();
     }
     ctx.restore();
     // eyelids are painted in the background colour over the glowing eye

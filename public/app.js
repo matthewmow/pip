@@ -8,6 +8,7 @@ import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
 import { createTicTacToe } from './games.js';
 import { createWordGames } from './wordgames.js';
+import { isTestBuild } from './channel.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -55,8 +56,9 @@ function sideInset() {
   sideAt = now;
   return { left: sideNow < .5 ? 0 : sideNow, right: 0 }; // exactly 0 when idle, so portrait is untouched
 }
+const testBuild = isTestBuild(location.hostname);
 const face = createFace($('face'), {
-  bottomInset, sideInset,
+  bottomInset, sideInset, outline: testBuild,
   onChange: name => paintChips(name),
   color: store.get('rf_color'),
 });
@@ -396,6 +398,7 @@ async function send(text) {
   if (wg.active && wg.handleText(text)) { touch(); return; } // a letter, a mad-libs word or quit
   wg.beforeSend(text);
   touch();
+  followUp = null;
   const activity = heldActivity; heldActivity = null;
   busy = true; $('sendBtn').disabled = true;
   clearTimeout(idleTimer);
@@ -466,6 +469,8 @@ async function send(text) {
     speaker?.end();
     history.push({ role: 'assistant', content: reply.say });
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
+    // Listen for their answer, if they were talking to me and the conversation isn't over.
+    if (lastViaVoice && reply.expectReply !== false && followUpOn() && wakeOn) followUp = { expect: reply.expectReply === true, at: Date.now() };
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
     if (reply.sign) holdSign(reply.sign);
@@ -501,6 +506,7 @@ $('chat').addEventListener('submit', ev => {
   input.value = '';
   voice.unlock(); // this tap is the user gesture that lets the reply be spoken
   hush();
+  lastViaVoice = false; // typed: don't suddenly start listening afterwards
   send(text);
 });
 
@@ -514,7 +520,7 @@ function quickLine(line, act) {
 }
 const ttt = createTicTacToe({
   face,
-  say: (line, act) => quickLine(line, act),
+  say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
   onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
   onEnd: ({ result, score }) => { heldActivity = `playing tic-tac-toe with them (${result}; ${score})`; },
@@ -522,7 +528,7 @@ const ttt = createTicTacToe({
 window.ttt = ttt;
 const wg = createWordGames({
   face,
-  say: (line, act) => quickLine(line, act),
+  say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
   ask: text => send(text),
   onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
@@ -669,16 +675,38 @@ function wakeWanted() {
     document.visibilityState === 'visible' && sheet.classList.contains('hidden');
 }
 // Keep the listener in step with what Pip is doing.
+// Follow-ups: after Pip answers, listen briefly for what you say next, so a conversation doesn't need
+// "Hey Pip Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
+// room from keeping Pip talking to itself forever.
+const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 900, FOLLOW_GIVE_UP_MS = 4000;
+const FOLLOW_WINDOW = { expect: 9000, plain: 5000 }; // includes the second the mic takes to open
+let followUp = null, followChain = 0, followInfo = null, lastViaVoice = false;
+// A game is a back-and-forth by design (20 questions, mad libs, hangman words), so it isn't held to the
+// FOLLOW_MAX limit, and the lines the games speak themselves keep the window going too.
+const gamePlaying = () => wg.playing || ttt.active;
+function armForGame() { if (lastViaVoice && gamePlaying() && followUpOn() && wakeOn) followUp = { expect: true, at: Date.now() }; }
+const followUpOn = () => (store.get('rf_followup') || (profile() === 'work' ? 'off' : 'on')) !== 'off';
+window.followInfo = () => ({ ...followInfo, pending: followUp, chain: followChain });
 let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
 setInterval(() => {
   // Nothing is holding the microphone: put Pip's voice back on the speaker (iOS routes it to the
   // earpiece while anything is recording, and lingers there for a moment afterwards).
   if (!mic && wake.state !== 'listening' && wake.state !== 'loading') voice.audioMode('play');
+  if (followUp) {
+    if (!followUpOn() || !wakeOn || videoOn || priv || dnd) followUp = null;
+    else if (face.speaking || busy) followUp.at = Date.now(); // still talking: the window opens after the last word
+    else if (Date.now() - followUp.at > FOLLOW_GIVE_UP_MS) followUp = null;
+  }
   if (!wakeOn) return;
   if (wakeWanted()) {
     // Wait a beat before taking the mic back. Between two sentences, or while a search runs, Pip
     // can look idle for a moment, and reopening the mic for that costs a permission prompt on iOS.
     freeSince ||= Date.now();
+    if (followUp && (followChain < FOLLOW_MAX || gamePlaying()) && Date.now() - freeSince > FOLLOW_SETTLE_MS && document.activeElement !== $('msg') && !$('msg').value) {
+      const f = followUp; followUp = null; followChain++;
+      startListening({ auto: true, follow: f });
+      return;
+    }
     if (wake.state === 'paused' && Date.now() - freeSince > 1000) wake.resume().catch(() => {});
   } else {
     freeSince = 0;
@@ -747,8 +775,9 @@ wakeBtn.onclick = () => { voice.unlock(); setWake(!wakeOn); };
 // Hold the mic button (or hold the face) to talk; release to send.
 let mic = null; // active listen session
 
-function startListening({ auto = false } = {}) {
+function startListening({ auto = false, follow = null } = {}) {
   if (mic || busy || priv || !voice.canListen) return;
+  if (!follow) { followChain = 0; followUp = null; }
   const hadMic = wake.state === 'listening';
   wake.pause(); // one microphone at a time
   voice.audioMode('record');
@@ -758,21 +787,25 @@ function startListening({ auto = false } = {}) {
   clearTimeout(idleTimer);
   face.set('listening');
   micBtn.classList.add('on');
-  showCaption('Listening…');
-  let heard = false, waiting = false, cancelled = false, tries = 0, ended = false;
+  if (!follow) showCaption('Listening…'); // after a reply, leave Pip's words on screen: the eyes say it's listening
+  let heard = false, waiting = false, cancelled = false, tries = 0, ended = false, spoke = false;
+  // A follow-up window closes by itself if nothing is said.
+  const winTimer = follow ? setTimeout(() => { if (!spoke) { cancelled = true; session?.stop(); } }, follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : null;
   const finish = () => {
     if (waiting) return; // a retry is on its way
+    clearTimeout(winTimer);
     ended = true;
     mic = null;
     micBtn.classList.remove('on');
     voice.audioMode('play');
     voice.unlock(); // no gesture after "Hey Pip Pip", so at least wake the audio back up
-    if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
+    if (!heard && follow) { followInfo = { ...followInfo, outcome: 'silent' }; face.set('neutral'); settleLater(); } // nobody answered: back to waiting for the wake word
+    else if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
   };
   const begin = () => voice.listen({
     continuous: !auto, // after "Hey Pip Pip", stop when they pause
-    onInterim: text => { if (text) showCaption(text); },
-    onFinal: text => { heard = true; send(text); },
+    onInterim: text => { if (text) { spoke = true; clearTimeout(winTimer); showCaption(text); } },
+    onFinal: text => { heard = true; lastViaVoice = true; if (follow) followInfo = { ...followInfo, outcome: 'heard' }; send(text); },
     onError: code => {
       // The wake word only just let go of the microphone, and iOS can take a moment to hand it
       // over: "no microphone" right after listening is that handover, not a missing mic.
@@ -780,6 +813,9 @@ function startListening({ auto = false } = {}) {
         tries++; waiting = true;
         setTimeout(() => { waiting = false; if (cancelled) finish(); else session = begin(); }, 700);
         return;
+      }
+      if (follow) { // a follow-up window is a courtesy: fail quietly, and say why for the diagnostics
+        followInfo = { ...followInfo, outcome: `error: ${code}` }; heard = true; face.set('neutral'); settleLater(); return;
       }
       const msg = {
         'not-allowed': 'I need permission to use the microphone.',
@@ -795,6 +831,7 @@ function startListening({ auto = false } = {}) {
     },
     onEnd: finish,
   });
+  if (follow) followInfo = { at: Date.now(), expect: !!follow.expect, chain: followChain };
   let session = begin();
   // A browser that refuses outright fails inside begin(), before there's a session to hold on to.
   if (!ended) mic = { stop() { cancelled = true; session?.stop(); } };
@@ -925,6 +962,8 @@ function fillSheet() {
   $('nudges').checked = store.get('rf_nudges') === 'on';
   $('sounds').checked = store.get('rf_sounds') !== 'off';
   $('senses').checked = sensesWanted();
+  $('followup').checked = followUpOn();
+  $('followupField').hidden = !voice.canListen;
   $('sensesField').hidden = !sensesSupported();
   refreshNotify();
   pickedColor = face.color; paintSwatches();
@@ -960,6 +999,7 @@ $('settingsForm').addEventListener('submit', async ev => {
 // On/off switches take effect (and sync) the moment they're flipped; no need to press Save.
 for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
+  ['followup', on => { store.set('rf_followup', on ? 'on' : 'off'); if (!on) followUp = null; }],
   ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],

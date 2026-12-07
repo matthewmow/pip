@@ -157,6 +157,10 @@ export const SKILLS = [
   Also fine in plain conversation: would-you-rather (silly, never mean) and choose-your-own-adventure stories told in short beats with two choices each turn.`,
   },
   {
+    id: 'followup', name: 'Keep the conversation going', where: 'both', how: 'tool + app',
+    prompt: () => 'Follow-ups: after you speak, the app briefly listens for their answer without the wake word. Set "expect_reply" to true when you ask a question or make an offer ("want a reminder for that?"), to false when the conversation has clearly ended (a goodbye, "thanks, that\'s all"), and leave it out otherwise.',
+  },
+  {
     id: 'diary', name: 'Pip\'s diary', where: 'both', how: 'app + prompt',
     prompt: () => 'Your diary: each day you write a short, funny diary entry about your day (they can read it on the Diary page in settings). If they ask about your diary, read or sum up your latest entry, which is given at the end of these instructions when you have one.',
   },
