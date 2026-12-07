@@ -623,7 +623,9 @@ function wakeWanted() {
 setInterval(() => {
   if (!wakeOn) return;
   if (wakeWanted()) { if (wake.state === 'paused' && !wake.needsTap) wake.resume().catch(() => {}); }
-  else if (wake.state === 'listening') wake.pause();
+  // While Pip talks (or is about to), fully release the mic: iOS routes playback quietly while a capture stream is open.
+  else if (wake.state === 'listening') wake.pause({ release: busy || face.speaking });
+  else if (wake.state === 'paused' && (busy || face.speaking)) wake.pause({ release: true });
 }, 400);
 
 // A refused background resume is retried on the next tap (a gesture lets the mic open).

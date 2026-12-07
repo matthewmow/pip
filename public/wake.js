@@ -166,7 +166,7 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
     // Soft pause (default) keeps the permission-granted stream open but silent, so resuming never asks for
     // the mic again (iOS re-prompts on every getUserMedia). { release: true } frees it for speech recognition.
     pause({ release = false } = {}) {
-      if (state !== 'listening' && state !== 'loading') return;
+      if (state !== 'listening' && state !== 'loading' && !(release && state === 'paused')) return;
       if (release) closeMic();
       else { media?.getTracks().forEach(t => { t.enabled = false; }); ctx?.suspend().catch(() => {}); }
       set('paused');
