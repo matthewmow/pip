@@ -611,6 +611,8 @@ function paintWake() {
   wakeBtn.setAttribute('aria-pressed', String(wakeOn));
   wakeBtn.classList.toggle('live', wakeOn && wake.state === 'listening');
   wakeBtn.classList.toggle('loading', wake.state === 'loading');
+  // On but not hearing anything yet: dimmed, so "waiting for a tap" doesn't look like "listening".
+  wakeBtn.classList.toggle('armed', wakeOn && (wake.state === 'armed' || wake.state === 'error'));
   wakeBtn.title = !wakeOn ? 'Listen for “Hey Pip Pip” (off)'
     : { listening: 'Listening for “Hey Pip Pip”', loading: 'Getting my ears ready…', armed: 'Tap me once and I\'ll start listening', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
 }

@@ -27,6 +27,7 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .icon[aria-pressed="true"] { opacity: .95; background: rgba(94, 242, 255, .2); border-color: var(--glow); color: #fff; }
 #top [hidden] { display: none; }
 #wakeBtn.live { box-shadow: 0 0 10px var(--glow); }
+#wakeBtn.armed { opacity: .5; background: transparent; box-shadow: none; }
 #wakeBtn.loading { animation: pulse 1.2s ease-in-out infinite; }
 @keyframes pulse { 50% { opacity: .4; } }
 .badge {
