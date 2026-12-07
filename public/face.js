@@ -149,6 +149,7 @@ export function createFace(canvas, opts = {}) {
   // leans out to one side to peek around it (clk.peekT0 = when the current peek began, -1 = none).
   const hour12 = (() => { try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch { return true; } })();
   const clk = { on: false, a: 0, fmt: hour12 ? '12h' : '24h', sec: false, peekT0: -1, peekDir: 1, nextPeek: 0 };
+  const EYE_HALF_GAP = 154; // centre of each eye to the middle of the face (was 170: a little wide)
   const CLOCK_SCALE = .66, CLOCK_FACE_DY = 74, PEEK_MS = 3200;
   const PROP_INK = '#eafcff';
   function rr(x, y, w, h, r) {
@@ -216,7 +217,7 @@ export function createFace(canvas, opts = {}) {
     ctx.rotate(cur.tilt + Math.sin(t * 4.2) * .13 * cur.sway + fo.rot);
     ctx.translate(gx * 55 + fo.x, gy * 38 + cur.yOff + breath + bob + fo.y);
     const col = `rgb(${cur.col.map(v => Math.round(v))})`;
-    const b = blinkAmt(now, slow), sp = 170 - Math.abs(gx) * 10;
+    const b = blinkAmt(now, slow), sp = EYE_HALF_GAP - Math.abs(gx) * 10;
     const wk = winkAmt(now);
     // Whichever eye is smaller (a curious look, a shrug, glancing to one side) shrinks another 10%,
     // eased in over the first few percent of difference so equal eyes stay equal.
