@@ -145,6 +145,11 @@ export function createFace(canvas, opts = {}) {
   const fxList = [];                               // { name, t0, dur }
   let drop = 0, dropTgt = 0;                       // 0 = on screen, 1 = hidden below the edge
   let sign = { text: null, shown: '', a: 0 };       // a little banner hanging above the face
+  // A clock floating above the face in the eye colour. The face tucks in below it and now and then
+  // leans out to one side to peek around it (clk.peekT0 = when the current peek began, -1 = none).
+  const hour12 = (() => { try { return !!new Intl.DateTimeFormat(undefined, { hour: 'numeric' }).resolvedOptions().hour12; } catch { return true; } })();
+  const clk = { on: false, a: 0, fmt: hour12 ? '12h' : '24h', sec: false, peekT0: -1, peekDir: 1, nextPeek: 0 };
+  const CLOCK_SCALE = .66, CLOCK_FACE_DY = 74, PEEK_MS = 3200;
   const PROP_INK = '#eafcff';
   function rr(x, y, w, h, r) {
     ctx.beginPath(); ctx.moveTo(x + r, y);
@@ -195,7 +200,19 @@ export function createFace(canvas, opts = {}) {
     const breath = Math.sin(t * (slow ? 1.1 : 1.8)) * (slow ? 6 : 3), bob = Math.sin(t * 3.2) * 5 * cur.bob;
     const fo = fxOffsets(now);
     ctx.setTransform(s * dpr, 0, 0, s * dpr, W / 2 * dpr, aH / 2 * dpr);
+    const ck = clk.a, peek = clockPeek(now);
+    if (ck > .02) {
+      // the clock steps aside for a sign or a thought bubble hanging above the face
+      // the eye colour, undimmed so a sleeping Pip's clock stays readable (moods with their own colour still tint it)
+      const lift = Math.min(2, Math.max(1, Math.max(...eye) / Math.max(1, Math.max(...cur.col))));
+      drawClock(now, t, `rgb(${cur.col.map(v => Math.min(255, Math.round(v * lift)))})`, ck * (1 - Math.max(sign.a, bubble.a) * .85), peek);
+    }
     ctx.translate(0, drop * (aH / s / 2 + 260));
+    if (ck > .02) {  // tuck the face in below the clock; lean out sideways and up to peek around it
+      ctx.translate(clk.peekDir * peek * 105, ck * CLOCK_FACE_DY - peek * 78);
+      ctx.scale(1 - ck * (1 - CLOCK_SCALE), 1 - ck * (1 - CLOCK_SCALE));
+      ctx.rotate(-clk.peekDir * peek * .14);
+    }
     ctx.rotate(cur.tilt + Math.sin(t * 4.2) * .13 * cur.sway + fo.rot);
     ctx.translate(gx * 55 + fo.x, gy * 38 + cur.yOff + breath + bob + fo.y);
     const col = `rgb(${cur.col.map(v => Math.round(v))})`;
@@ -484,6 +501,52 @@ export function createFace(canvas, opts = {}) {
     ctx.restore();
   }
 
+  // ---------- floating clock ----------
+  // The time as text pieces: the hours and minutes, an AM/PM label (12-hour only) and the seconds (optional).
+  function clockParts(date = new Date()) {
+    const h = date.getHours(), m = String(date.getMinutes()).padStart(2, '0');
+    const twelve = clk.fmt === '12h';
+    return {
+      hm: `${twelve ? (h % 12 || 12) : String(h).padStart(2, '0')}:${m}`,
+      ampm: twelve ? (h < 12 ? 'AM' : 'PM') : '',
+      sec: clk.sec ? String(date.getSeconds()).padStart(2, '0') : '',
+    };
+  }
+  // 0..1: how far the face is leaning out to peek around the clock (eases in, holds, eases out).
+  function clockPeek(now) {
+    if (clk.peekT0 < 0) return 0;
+    const p = (now - clk.peekT0) / PEEK_MS;
+    if (p >= 1) { clk.peekT0 = -1; return 0; }
+    const k = Math.min(1, p / .22, (1 - p) / .22);
+    return k * k * (3 - 2 * k);
+  }
+  function drawClock(now, t, col, alpha, peek) {
+    if (alpha < .02) return;
+    const { hm, ampm, sec } = clockParts();
+    ctx.save();
+    // floats: a slow drift, and it shuffles over a little when the face peeks around it
+    const enter = 1 - clk.a;
+    ctx.translate(Math.sin(t * .6) * 9 - clk.peekDir * peek * 30, -138 + Math.sin(t * 1.1) * 6 - enter * 36);
+    ctx.scale(.88 + .12 * clk.a, .88 + .12 * clk.a);
+    ctx.font = '700 120px system-ui,-apple-system,"Segoe UI",sans-serif';
+    ctx.textBaseline = 'middle'; ctx.textAlign = 'center';
+    const cell = ctx.measureText('0').width;           // fixed-width digits so the time doesn't wobble
+    const cells = [...hm].map(c => (c === ':' ? cell * .5 : cell));
+    const total = cells.reduce((a, b) => a + b, 0);
+    const side = ampm || sec ? 14 + Math.max(ampm ? 62 : 0, sec ? 52 : 0) : 0;
+    let x = -(total + side) / 2;
+    ctx.shadowColor = col; ctx.shadowBlur = 30; ctx.fillStyle = col;
+    [...hm].forEach((c, i) => {
+      ctx.globalAlpha = alpha * (c === ':' && Math.floor(now / 1000) % 2 ? .35 : 1);
+      ctx.fillText(c, x + cells[i] / 2, 0);
+      x += cells[i];
+    });
+    ctx.textAlign = 'left'; ctx.shadowBlur = 20; ctx.globalAlpha = alpha * .8;
+    if (ampm) { ctx.font = '700 36px system-ui,-apple-system,"Segoe UI",sans-serif'; ctx.fillText(ampm, x + 14, sec ? -26 : 4); }
+    if (sec) { ctx.font = '700 44px system-ui,-apple-system,"Segoe UI",sans-serif'; ctx.fillText(sec, x + 14, ampm ? 26 : 4); }
+    ctx.restore();
+  }
+
   let last = performance.now();
   function frame(now) {
     const dt = Math.min(.05, (now - last) / 1000); last = now;
@@ -499,8 +562,13 @@ export function createFace(canvas, opts = {}) {
     }
     else if (e.gaze) { tgx = e.gaze[0] + Math.sin(t * .7) * .06; tgy = e.gaze[1] + Math.cos(t * .9) * .05; }
     else if (now - lastPtr < 2500) { tgx = pX; tgy = pY; }
+    else if (clk.peekT0 >= 0) {
+      // peeking around the clock: a look back at it first, then straight out at whoever's there
+      if (now - clk.peekT0 < PEEK_MS * .38) { tgx = -clk.peekDir * .5; tgy = -.9; } else { tgx = clk.peekDir * .25; tgy = .05; }
+    }
     else if (now >= nextSacc) {
-      if (Math.random() < .35) { tgx = 0; tgy = 0; } else { tgx = (Math.random() * 2 - 1) * .6; tgy = (Math.random() * 2 - 1) * .4; }
+      if (clk.a > .5 && Math.random() < .25) { tgx = (Math.random() * 2 - 1) * .4; tgy = -.9; } // a glance up at the clock
+      else if (Math.random() < .35) { tgx = 0; tgy = 0; } else { tgx = (Math.random() * 2 - 1) * .6; tgy = (Math.random() * 2 - 1) * .4; }
       nextSacc = now + (e.slow ? 3000 : 900) + Math.random() * (e.slow ? 3000 : 2800);
     }
     const gk = 1 - Math.exp(-dt * (e.slow ? 5 : 16)); gx += (tgx - gx) * gk; gy += (tgy - gy) * gk;
@@ -520,6 +588,13 @@ export function createFace(canvas, opts = {}) {
     skyA += ((skyKind ? 1 : 0) - skyA) * (1 - Math.exp(-dt * 1.5));
     if (sign.text) sign.shown = sign.text;
     sign.a += ((sign.text ? 1 : 0) - sign.a) * pk;
+    clk.a += ((clk.on ? 1 : 0) - clk.a) * (1 - Math.exp(-dt * 3.5));
+    if (clk.on && clk.peekT0 < 0 && now >= clk.nextPeek) {
+      // peek only when the face is free: not talking, posing, chasing a fly or being touched
+      if (!speakOn && !poseName && !fly.on && !hand && now - lastPtr > 2500) {
+        clk.peekT0 = now; clk.peekDir = Math.random() < .5 ? -1 : 1; clk.nextPeek = now + 9000 + Math.random() * 9000;
+      } else clk.nextPeek = now + 1500;
+    }
     drop += (dropTgt - drop) * (1 - Math.exp(-dt * 7));
     if (e.mark) markName = e.mark;
     markA += ((e.mark ? 1 : 0) - markA) * (1 - Math.exp(-dt * 6));
@@ -581,6 +656,16 @@ export function createFace(canvas, opts = {}) {
     hide: amount => { dropTgt = Math.max(0, Math.min(1, amount)); },
     sky: kind => { skyKind = SKIES.includes(kind) ? kind : null; }, // rain or snow falling; not cleared by reset()
     sign: text => { sign.text = text ? String(text).slice(0, 80) : null; }, // banner above the face; not cleared by reset()
+    // A clock floating above the face in the eye colour; the face peeks around it. Not cleared by reset().
+    //   clock(true, { format: '24h', seconds: true }) shows it, clock(false) puts it away.
+    clock: (on, { format, seconds } = {}) => {
+      if (format === '12h' || format === '24h') clk.fmt = format;
+      if (typeof seconds === 'boolean') clk.sec = seconds;
+      if (on && !clk.on) clk.nextPeek = performance.now() + 3500;
+      clk.on = !!on;
+    },
+    get clockOn() { return clk.on; },
+    get clockOptions() { return { format: clk.fmt, seconds: clk.sec }; },
     // Put everything a behaviour may have changed back to normal (mood untouched).
     reset: () => {
       poseName = null; retarget();

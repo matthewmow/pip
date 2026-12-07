@@ -6,6 +6,7 @@ import { createReminders, enablePush, disablePush, pushState, pushSupported } fr
 import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
 import { createTicTacToe } from './games.js';
+import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -393,7 +394,7 @@ async function send(text) {
       headers: authHeaders(),
       body: JSON.stringify({
         stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone,
-        activity, onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
+        activity, clock: face.clockOn || undefined, onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
     if (res.status === 401) {
@@ -442,6 +443,7 @@ async function send(text) {
     if (reply.video) showVideo(reply.video);
     if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
     if (reply.stopVideo) closeVideo();
+    if (reply.clock) applyClock(reply.clock);
     if (reply.restyle) restyle(reply.restyle);
     if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
     if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
@@ -831,6 +833,8 @@ function fillSheet() {
   speakReplies.checked = store.get('rf_speak') !== 'off';
   $('nudges').checked = store.get('rf_nudges') === 'on';
   $('sounds').checked = store.get('rf_sounds') !== 'off';
+  $('senses').checked = sensesWanted();
+  $('sensesField').hidden = !sensesSupported();
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -865,6 +869,7 @@ $('settingsForm').addEventListener('submit', async ev => {
 // On/off switches take effect (and sync) the moment they're flipped; no need to press Save.
 for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
+  ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
 ]) {
@@ -1063,11 +1068,95 @@ setInterval(maybeReloadForUpdate, 15 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
 checkForUpdate();
 
+// ---------- floating clock ----------
+// Claude shows or hides it with the express tool's "clock" field. It floats above the face in the
+// eye colour (face.js) and stays on this device across reloads until it's put away.
+const CLOCK_KEY = 'rf_clock';
+function applyClock({ show, format, seconds }) {
+  face.clock(!!show, { format, seconds });
+  store.set(CLOCK_KEY, show ? JSON.stringify(face.clockOptions) : '');
+}
+try { const saved = JSON.parse(store.get(CLOCK_KEY) || 'null'); if (saved) face.clock(true, saved); } catch { /* ignore a bad value */ }
+window.applyClock = applyClock; // applyClock({ show: true, seconds: true }) from the console
+
+// ---------- senses: picked up, shaken, tilted, plugged in, low battery, lights out ----------
+// The phone's own sensors (senses.js), so no Claude calls and no cost. On by default; one switch in
+// settings turns it off. iPhones ask once, the first time you tap Pip.
+const senses = createSenses({ emit: (kind, value) => feel(kind, value) });
+let sleptInDark = false, lastFelt = 0;
+const sensesWanted = () => store.get('rf_senses') !== 'off';
+const FELT = {
+  pickup: ['Whoa!', 'Up we go!', 'Wheee!', 'Hello up there!'],
+  shake: ['Dizzy!', 'Whoa, whoa, whoa!', 'Easy!', 'Hey, my eyes!'],
+  putdown: ['Phew.', 'Thanks!', 'Ahh, solid ground.'],
+};
+const pickOne = list => list[Math.floor(Math.random() * list.length)];
+function feel(kind, value) {
+  // Things are only felt when Pip isn't busy with something else (a chat, a game, a video, busy or privacy mode).
+  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || face.speaking || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
+  const hour = new Date().getHours(), awake = (hour >= 7 && hour < 22) || Date.now() - lastTouch < 120000;
+  const wasAsleep = life.asleep;
+  switch (kind) {
+    case 'tilt':
+      if (!wasAsleep) face.look(value, .1, 600); // the eyes slide downhill
+      return;
+    case 'pickup':
+      if (!awake && wasAsleep) return;
+      lastFelt = Date.now(); heldActivity = 'being picked up';
+      life.interact(); face.fx('jolt');
+      if (wasAsleep) { face.play([{ name: 'surprised', dur: .5 }, { name: 'grumpy', dur: 2.2 }]); holdSign('Hey! I was napping!', 3500); }
+      else { face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 2 }]); holdSign(pickOne(FELT.pickup), 2500); }
+      return;
+    case 'putdown':
+      if (value < 3000 || !awake) return;
+      lastFelt = Date.now(); life.interact();
+      if (Math.random() < .6) { face.fx('nod'); holdSign(pickOne(FELT.putdown), 2200); }
+      return;
+    case 'shake': {
+      if (!awake && wasAsleep) return;
+      const again = Date.now() - lastFelt < 25000;
+      lastFelt = Date.now(); heldActivity = 'being shaken around'; life.interact();
+      face.fx('shake');
+      face.play(again ? [{ name: 'surprised', dur: .4 }, { name: 'grumpy', dur: 3 }] : [{ name: 'surprised', dur: .5 }, { name: 'sad', dur: 1.5 }]);
+      holdSign(again ? 'OKAY. STOP.' : pickOne(FELT.shake), 3000);
+      return;
+    }
+    case 'plugged':
+      lastFelt = Date.now(); face.play([{ name: 'happy', dur: 2.2 }]); face.fx('nod'); holdSign('Ahh, power!', 2500); return;
+    case 'unplugged':
+      face.play([{ name: 'curious', dur: 2 }]); holdSign('Unplugged?', 2200); return;
+    case 'low':
+      face.play([{ name: 'sad', dur: 3 }]); holdSign('Battery low…', 4000); return;
+    case 'critical':
+      face.play([{ name: 'sad', dur: 4 }]); face.fx('shiver'); holdSign('Please charge me!', 5000); return;
+    case 'full':
+      face.play([{ name: 'happy', dur: 2.5 }]); holdSign('Fully charged!', 3000); return;
+    case 'dark':
+      if (!wasAsleep) { sleptInDark = true; life.sleepNow(); }
+      return;
+    case 'light':
+      if (sleptInDark) { sleptInDark = false; life.interact(); face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 1.5 }]); holdSign('Good morning!', 3000); }
+      return;
+  }
+}
+// iPhones only share motion after a tap, so the first tap on Pip asks (once).
+async function startSenses(ask = false) {
+  if (!sensesWanted() || !sensesSupported()) return;
+  const st = await senses.start({ ask });
+  if (st.needsTap) {
+    const once = () => { removeEventListener('click', once, true); senses.stop(); startSenses(true); };
+    addEventListener('click', once, { capture: true, once: true });
+  }
+}
+function stopSenses() { senses.stop(); }
+window.feel = feel; // feel('shake') from the console
+
 // ---------- wake-up ----------
 paintChips(face.current);
 paintModes();
 paintWake();
 settingsReady.then(() => {
+  startSenses();
   if (wakeOn) setWake(true, { quiet: true }); // the mic prompt may appear again after a reload
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);

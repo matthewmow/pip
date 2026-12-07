@@ -34,6 +34,8 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Weather: rain or snow falls past the face; sunglasses, umbrella or scarf now and then; Pip knows the weather without searching | both | app | ✅ M11 |
 | 20 questions, would-you-rather, story adventures | both | prompt | ✅ M11 |
 | Morning hello (first open of the day, 5am–1pm: weather, a fun fact, today's reminders) | both | app + prompt | ✅ M11 |
+| Floating clock: ask for it and it floats above the face in the eye color (12h or 24h, optional seconds); the face tucks in below and now and then leans out to peek around it, still watching and chatting; stays on this device until put away | both | tool (`clock`) + app | ✅ |
+| Feels the phone: picked up, set down, shaken (dizzy, grumpier if repeated), a lean slides the eyes downhill, plugged in / unplugged / low / critical / full battery, lights out and back (no Claude calls; iPhones ask for motion once; Safari shares no battery and few browsers share room light) | both | app (`public/senses.js`) | ✅ |
 | Photo booth | both | app | M11 (needs M8) |
 | "What am I holding?" | both | tool | M8 |
 | Calendar awareness | work | tool | M9 |

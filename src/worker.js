@@ -14,7 +14,7 @@ import {
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
-import { SKILLS, EYE_COLORS, GAMES, skillsPrompt, randomThrow } from './skills.js';
+import { SKILLS, EYE_COLORS, GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
@@ -84,7 +84,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'â€
 // cached by the API (cheaper and faster on every turn after the first); `live` is the per-turn part.
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
-  reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null,
+  reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false,
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -125,7 +125,7 @@ ${skillsPrompt(profile, { personalities: Object.keys(PERSONALITIES) })}
 Every reply ends with exactly one call to the "express" tool: that is the only way your words reach ${work ? 'people' : 'your owner'}. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.
 ${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see what your owner chose to share here.' : '') + '\n' : ''}`;
 
-  const live = `It is ${when} where your owner is.${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now (no need to search for the current weather).` : ''}${diary ? `
+  const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now (no need to search for the current weather).` : ''}${diary ? `
 Your latest diary entry (${diary.day}), in case they ask about your diary: ${diary.text}` : ''}${activity ? `
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
 
@@ -164,6 +164,10 @@ const EXPRESS_TOOL = {
         properties: { url: { type: 'string' }, title: { type: 'string' } }, required: ['url'],
       },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
+      clock: {
+        type: 'object', description: 'Optional. Show or hide the floating clock on your screen.',
+        properties: { show: { type: 'boolean' }, format: { type: 'string', enum: CLOCK_FORMATS }, seconds: { type: 'boolean' } }, required: ['show'],
+      },
       restyle: {
         type: 'object', description: 'Optional. Change your own eye color and/or personality because someone asked.',
         properties: { color: { type: 'string', enum: EYE_COLORS }, personality: { type: 'string', enum: Object.keys(PERSONALITIES) } },
@@ -245,6 +249,11 @@ export function parseReply(data) {
   const vid = youtubeId(input.video?.url);
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
+  if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
+    reply.clock = { show: input.clock.show };
+    if (CLOCK_FORMATS.includes(input.clock.format)) reply.clock.format = input.clock.format;
+    if (typeof input.clock.seconds === 'boolean') reply.clock.seconds = input.clock.seconds;
+  }
   if (input.restyle && typeof input.restyle === 'object') {
     const r = {};
     if (EYE_COLORS.includes(input.restyle.color)) r.color = input.restyle.color;
@@ -466,7 +475,7 @@ async function chat(request, env, ctx) {
   const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
-    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
+    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
   });
   const res = await claudeFetch(env, {
     model,

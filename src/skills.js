@@ -10,6 +10,9 @@ export const EYE_COLORS = ['cyan', 'blue', 'green', 'purple', 'yellow', 'orange'
 
 export const RPS = ['rock', 'paper', 'scissors'];
 
+// How the floating clock can show the hour. Keep in sync with public/face.js.
+export const CLOCK_FORMATS = ['12h', '24h'];
+
 // Games the app draws on screen. Claude starts one with the express tool's "game" field; the
 // browser runs it (so moves are checked and Pip can't cheat). Keep in sync with public/games.js.
 export const GAMES = ['tictactoe'];
@@ -29,6 +32,11 @@ export const SKILLS = [
   { id: 'wake', name: 'Wake word "Hey Pip Pip" (on the device)', where: 'both', how: 'app' },
   { id: 'startle', name: 'Startle at a loud bang', where: 'both', how: 'app' },
   { id: 'sounds', name: 'Sound effects (hiccups, sneezes, pops, dance music, chimes)', where: 'both', how: 'app' },
+  { id: 'senses', name: 'Feels being picked up, shaken, tilted, plugged in or low on battery', where: 'both', how: 'app' },
+  {
+    id: 'clock', name: 'Floating clock', where: 'both', how: 'tool + app',
+    prompt: () => 'Clock: when asked to show a clock or the time on screen, set "clock" to {"show": true} and say something brief. Add "format" ("12h" or "24h") or "seconds": true only if they ask for it. The time floats above your face in your eye color while you peek around it and keep chatting. To put it away, set "clock" to {"show": false}. If they only ask what time it is, just answer out loud.',
+  },
   {
     id: 'restyle', name: 'Change eye color or personality on request', where: 'both', how: 'tool',
     prompt: ({ personalities }) => `Changing your look: if asked to change your eye color or personality, do it with "restyle" and react to your new look. Eye colors: ${EYE_COLORS.join(', ')}. Personalities: ${personalities.join(', ')}. If they ask for something you don't have, offer the closest one.`,
