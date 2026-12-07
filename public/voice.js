@@ -54,15 +54,18 @@ export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () =>
 //
 // Order matters: 'record' before opening a mic, 'play' only once nothing is capturing (setting
 // 'playback' while a microphone track is live ends that track).
-// Nothing is declared until a microphone is actually opened: left alone, Safari picks the right
-// route by itself, and claiming an exclusive session on a page that never records is a good way to
-// end up with no sound at all.
-let recorded = false;
+// Declaring 'playback' is also what makes iOS treat Pip as media rather than an incidental beep, so
+// the phone's silent switch doesn't mute it. It only takes effect as the session is set up, though,
+// so it is declared when sound actually starts, not hopefully in advance.
+//
+// 'playback' while a microphone track is live would end that track, so app.js registers a way to
+// ask whether anything is recording and that always wins.
+let recording = () => false;
+export function setRecordingCheck(fn) { recording = fn; }
 export function audioMode(mode) {
   const s = globalThis.navigator?.audioSession;
   if (!s) return false;
-  if (mode === 'record') recorded = true;
-  else if (!recorded) return false;
+  if (mode === 'play' && recording()) return false;
   const want = mode === 'record' ? 'play-and-record' : 'playback';
   try { if (s.type !== want) s.type = want; return true; } catch { return false; } // older value set
 }
@@ -291,6 +294,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
   const me = { finish: finishAll }; // what stopSpeaking() calls
 
   if (!canSpeak && !useHosted()) return { push() {}, end: onEnd, stop: onEnd };
+  audioMode('play'); // about to make noise: claim the session now, so iOS routes it as media
   stopSpeaking();
   current = me;
   return {

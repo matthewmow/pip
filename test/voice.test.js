@@ -32,14 +32,12 @@ test('keeps closing quotes with their sentence and handles ellipses', () => {
 // Pip goes silent on iPhones if the audio session is left in recording mode, so the mode the app
 // asks for has to be exactly right (and setting 'playback' while recording would end the capture).
 test('audioMode names the audio session Safari expects, and only when it changes', async () => {
-  const { audioMode } = await import('../public/voice.js');
+  const { audioMode, setRecordingCheck } = await import('../public/voice.js');
   const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   const as = value => Object.defineProperty(globalThis, 'navigator', { value, configurable: true, writable: true });
   const sets = [];
   try {
     as({ audioSession: { _t: 'auto', get type() { return this._t; }, set type(v) { sets.push(v); this._t = v; } } });
-    assert.equal(audioMode('play'), false); // nothing has recorded: leave Safari's own routing alone
-    assert.deepEqual(sets, []);
     assert.equal(audioMode('record'), true);
     assert.equal(audioMode('play'), true);
     audioMode('play'); // already there: nothing to do
@@ -51,7 +49,17 @@ test('audioMode names the audio session Safari expects, and only when it changes
     // A browser that knows audioSession but not the value mustn't take the app down with it.
     as({ audioSession: { get type() { return 'auto'; }, set type(v) { throw new Error('nope'); } } });
     assert.equal(audioMode('record'), false);
+
+    // Claiming the session mid-recording would end the microphone track, so it must be refused.
+    sets.length = 0;
+    as({ audioSession: { _t: 'play-and-record', get type() { return this._t; }, set type(v) { sets.push(v); this._t = v; } } });
+    setRecordingCheck(() => true);
+    assert.equal(audioMode('play'), false);
+    assert.deepEqual(sets, []);
+    setRecordingCheck(() => false);
+    assert.equal(audioMode('play'), true);
   } finally {
+    setRecordingCheck(() => false);
     if (had) Object.defineProperty(globalThis, 'navigator', had);
   }
 });

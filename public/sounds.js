@@ -8,7 +8,7 @@
 
 export const SOUNDS = ['hiccup', 'sneeze', 'pop', 'boop', 'boing', 'brr', 'yawn', 'swat', 'ting', 'page', 'horn', 'chime', 'ding', 'peek'];
 
-export function createSounds({ allowed = () => true, volume = 0.35 } = {}) {
+export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () => {} } = {}) {
   let ctx = null, master = null;
   const loops = new Set();
 
@@ -23,7 +23,7 @@ export function createSounds({ allowed = () => true, volume = 0.35 } = {}) {
     }
     return ctx;
   }
-  const ok = () => allowed() && ac() && ctx.state === 'running';
+  const ok = () => { if (!allowed() || !ac() || ctx.state !== 'running') return false; onPlay(); return true; };
 
   // ---------- building blocks ----------
   // A tone that glides from f0 to f1 with a quick attack and an exponential fade.

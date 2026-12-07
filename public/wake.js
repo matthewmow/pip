@@ -176,7 +176,14 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
     },
     // On, but waiting for a tap. iOS only opens the microphone inside a user gesture, so asking on
     // page load pops a permission prompt nobody asked for and is usually refused anyway.
-    arm() { wanted = true; if (state !== 'listening' && state !== 'loading' && state !== 'paused') set('armed'); },
+    arm() {
+      wanted = true;
+      if (state !== 'listening' && state !== 'loading' && state !== 'paused') set('armed');
+      // Fetch the model now, with no mic involved, so the tap that follows is quick. A slow load
+      // leaves a window where Pip starts talking mid-load and the mic is opened only to be handed
+      // straight back — two permission prompts for one tap.
+      ensureSpotter().catch(() => {});
+    },
     // Free the mic (Pip is listening through speech recognition, or talking) without unloading the model.
     pause() { if (state === 'listening' || state === 'loading') { closeMic(); set('paused'); } },
     async resume() {

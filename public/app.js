@@ -37,12 +37,15 @@ const face = createFace($('face'), {
 });
 window.face = face; // handy for poking at it from the browser console
 face.setMouthSource(voice.level); // with the hosted voice, the mouth follows the words
+// Claiming the media session would end a live microphone track, so voice.js checks here first.
+voice.setRecordingCheck(() => !!mic || wake.state === 'listening' || wake.state === 'loading');
 
 // ---------- sound effects ----------
 // Synthesized in the browser (sounds.js). Off with the setting, in busy and privacy modes, and
 // during quiet hours unless someone's just been playing with Pip.
 let lastTouch = 0;
 const sfx = createSounds({
+  onPlay: () => voice.audioMode('play'), // iOS: claim the media session as the sound starts
   allowed: () => store.get('rf_sounds') !== 'off' && !dnd && !priv && document.visibilityState === 'visible' &&
     (Date.now() - lastTouch < 120000 || (new Date().getHours() >= 7 && new Date().getHours() < 22)),
 });
