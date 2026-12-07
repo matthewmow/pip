@@ -45,6 +45,22 @@ export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () =>
   return { stop() { try { rec.stop(); } catch { /* already stopped */ } } };
 }
 
+// ---------- audio routing (iOS) ----------
+// Safari picks the device's audio route from the page's "audio session". Opening a microphone puts
+// the page into play-and-record, where output goes to the earpiece instead of the speaker — quiet or
+// silent — and it stays that way for a moment after the mic closes, so Pip's voice disappears. There
+// is no web API to force the speaker while recording, so the app says which mode it's in and we put
+// playback back on the speaker as soon as the mic is free. Safari 16.4+; a no-op everywhere else.
+//
+// Order matters: 'record' before opening a mic, 'play' only once nothing is capturing (setting
+// 'playback' while a microphone track is live ends that track).
+export function audioMode(mode) {
+  const s = globalThis.navigator?.audioSession;
+  if (!s) return false;
+  const want = mode === 'record' ? 'play-and-record' : 'playback';
+  try { if (s.type !== want) s.type = want; return true; } catch { return false; } // older value set
+}
+
 // ---------- speaking ----------
 let voices = [];
 function loadVoices() { voices = canSpeak ? synth.getVoices() : []; }
@@ -240,7 +256,11 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
     }
     busy = true;
     if (!item.clip) return browserSay(item.text);
-    item.clip.then(buffer => {
+    item.clip.then(async buffer => {
+      if (finished) return;
+      // iOS suspends the context between gestures, and again when a microphone comes and goes.
+      const c = audioCtx();
+      if (c && c.state !== 'running') await c.resume().catch(() => {});
       if (finished) return;
       try { stopAudio = playClip(buffer, begin, next, hostedRate); }
       catch { browserSay(item.text); }

@@ -612,7 +612,7 @@ function paintWake() {
   wakeBtn.classList.toggle('live', wakeOn && wake.state === 'listening');
   wakeBtn.classList.toggle('loading', wake.state === 'loading');
   wakeBtn.title = !wakeOn ? 'Listen for “Hey Pip Pip” (off)'
-    : { listening: 'Listening for “Hey Pip Pip”', loading: 'Getting my ears ready…', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
+    : { listening: 'Listening for “Hey Pip Pip”', loading: 'Getting my ears ready…', armed: 'Tap me once and I\'ll start listening', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
 }
 
 function wakeWanted() {
@@ -620,16 +620,30 @@ function wakeWanted() {
     document.visibilityState === 'visible' && sheet.classList.contains('hidden');
 }
 // Keep the listener in step with what Pip is doing.
+let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
 setInterval(() => {
+  // Nothing is holding the microphone: put Pip's voice back on the speaker (iOS routes it to the
+  // earpiece while anything is recording, and lingers there for a moment afterwards).
+  if (!mic && wake.state !== 'listening' && wake.state !== 'loading') voice.audioMode('play');
   if (!wakeOn) return;
-  if (wakeWanted()) { if (wake.state === 'paused' && !wake.needsTap) wake.resume().catch(() => {}); }
-  // While Pip talks (or is about to), fully release the mic: iOS routes playback quietly while a capture stream is open.
-  else if (wake.state === 'listening') wake.pause({ release: busy || face.speaking });
-  else if (wake.state === 'paused' && (busy || face.speaking)) wake.pause({ release: true });
+  if (wakeWanted()) {
+    // Wait a beat before taking the mic back. Between two sentences, or while a search runs, Pip
+    // can look idle for a moment, and reopening the mic for that costs a permission prompt on iOS.
+    freeSince ||= Date.now();
+    if (wake.state === 'paused' && Date.now() - freeSince > 1000) wake.resume().catch(() => {});
+  } else {
+    freeSince = 0;
+    if (wake.state === 'listening') wake.pause();
+  }
 }, 400);
 
-// A refused background resume is retried on the next tap (a gesture lets the mic open).
-addEventListener('pointerdown', () => { if (wakeOn && wake.needsTap) { wake.clearNeedsTap(); if (wakeWanted()) wake.resume().catch(() => {}); } }, true);
+// An armed wake word is waiting for a gesture to open the mic with (iOS refuses it otherwise).
+// This listens after the tap has been dealt with, so waking Pip up and starting to listen can
+// happen on the same tap, but still inside the gesture, which is what lets the mic open at all.
+addEventListener('pointerdown', () => {
+  if (!wakeOn || wake.state !== 'armed' || !wakeWanted()) return;
+  wake.start().then(on => { if (on) holdScreen(true); }, () => paintWake());
+});
 
 function heardWake() {
   if (!wakeWanted()) return;
@@ -668,7 +682,9 @@ async function setWake(on, { quiet = false } = {}) {
     holdScreen(true);
     if (!quiet) showCaption('Say “Hey Pip Pip” anytime. I listen right here on this device.');
   } catch (err) {
-    wakeOn = false; store.set('rf_wake', '');
+    // Permission refused means off. Anything else (a slow model load, the mic still busy) may well
+    // work on the next tap, so keep the setting and wait for one instead of quietly turning it off.
+    if (err?.name === 'NotAllowedError') { wakeOn = false; store.set('rf_wake', ''); } else wake.arm();
     paintWake();
     showCaption(err?.name === 'NotAllowedError' ? 'I need microphone permission to hear “Hey Pip Pip”.' : 'I couldn\'t start listening for my name on this device.', true);
   }
@@ -681,8 +697,9 @@ let mic = null; // active listen session
 
 function startListening({ auto = false } = {}) {
   if (mic || busy || priv || !voice.canListen) return;
-  const wasListening = wake.state === 'listening';
-  wake.pause({ release: true }); // one microphone at a time
+  const hadMic = wake.state === 'listening';
+  wake.pause(); // one microphone at a time
+  voice.audioMode('record');
   touch();
   voice.unlock();
   hush();
@@ -690,16 +707,24 @@ function startListening({ auto = false } = {}) {
   face.set('listening');
   micBtn.classList.add('on');
   showCaption('Listening…');
-  let heard = false, retrying = false, cancelled = false;
+  let heard = false, waiting = false, cancelled = false, tries = 0, ended = false;
+  const finish = () => {
+    if (waiting) return; // a retry is on its way
+    ended = true;
+    mic = null;
+    micBtn.classList.remove('on');
+    if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
+  };
   const begin = () => voice.listen({
     continuous: !auto, // after "Hey Pip Pip", stop when they pause
     onInterim: text => { if (text) showCaption(text); },
     onFinal: text => { heard = true; send(text); },
     onError: code => {
-      // iOS is slow to let go of the wake-word mic: on "no microphone", try once more shortly.
-      if (code === 'audio-capture' && wasListening && !retrying && !cancelled) {
-        retrying = true;
-        setTimeout(() => { if (cancelled) { retrying = false; endSession(); } else { retrying = false; cur = begin(); } }, 700);
+      // The wake word only just let go of the microphone, and iOS can take a moment to hand it
+      // over: "no microphone" right after listening is that handover, not a missing mic.
+      if (code === 'audio-capture' && hadMic && !tries && !cancelled) {
+        tries++; waiting = true;
+        setTimeout(() => { waiting = false; if (cancelled) finish(); else session = begin(); }, 700);
         return;
       }
       const msg = {
@@ -714,15 +739,11 @@ function startListening({ auto = false } = {}) {
       showCaption(msg, true);
       settleLater();
     },
-    onEnd: () => { if (!retrying) endSession(); },
+    onEnd: finish,
   });
-  const endSession = () => {
-    mic = null;
-    micBtn.classList.remove('on');
-    if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
-  };
-  let cur = begin();
-  mic = { stop() { cancelled = true; cur.stop(); } };
+  let session = begin();
+  // A browser that refuses outright fails inside begin(), before there's a session to hold on to.
+  if (!ended) mic = { stop() { cancelled = true; session?.stop(); } };
 }
 
 function stopListening() { mic?.stop(); }
@@ -1159,7 +1180,12 @@ async function startSenses(ask = false) {
   if (!sensesWanted() || !sensesSupported()) return;
   const st = await senses.start({ ask });
   if (st.needsTap) {
-    const once = () => { removeEventListener('click', once, true); senses.stop(); startSenses(true); };
+    const once = () => {
+      // One permission prompt per tap: if the wake word is still waiting for a tap to open the
+      // microphone with, let it have this one and ask about motion on the next.
+      if (wakeOn && (wake.state === 'armed' || wake.state === 'loading')) { addEventListener('click', once, { capture: true, once: true }); return; }
+      senses.stop(); startSenses(true);
+    };
     addEventListener('click', once, { capture: true, once: true });
   }
 }
@@ -1172,7 +1198,7 @@ paintModes();
 paintWake();
 settingsReady.then(() => {
   startSenses();
-  if (wakeOn) setWake(true, { quiet: true }); // the mic prompt may appear again after a reload
+  if (wakeOn) { wake.arm(); paintWake(); } // the first tap opens the mic; iOS refuses it on load
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);
   loadWeather();

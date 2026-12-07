@@ -6,11 +6,18 @@
 // The same microphone stream drives sound reactions (a startle at a loud bang).
 //
 //   const wake = createWake({ onWake(keyword), onBang(), onState(state) });
+//   wake.arm();           // on, but waiting for a tap before touching the mic
 //   await wake.start();   // asks for the mic the first time; loads the model (~10 MB, cached)
 //   wake.pause();         // release the mic (while Pip listens to you or talks)
 //   wake.resume();        // listen for the wake phrase again
 //   wake.stop();
-//   wake.state            // 'off' | 'loading' | 'listening' | 'paused' | 'error'
+//   wake.state            // 'off' | 'armed' | 'loading' | 'listening' | 'paused' | 'error'
+//
+// Only one thing can hold the microphone at a time, and on iOS holding it at all routes Pip's own
+// voice to the earpiece, so the mic is released whenever Pip listens through speech recognition or
+// talks. start() must be called from a tap: iOS refuses the microphone outside a user gesture.
+
+import { audioMode } from './voice.js';
 
 const BASE = '/wake/';
 const RATE = 16000;
@@ -100,7 +107,6 @@ export async function createSpotter({ keywords = KEYWORDS, threshold = KEYWORD_T
 
 export function createWake({ onWake = () => {}, onBang = () => {}, onState = () => {}, keywords = KEYWORDS, threshold = KEYWORD_THRESHOLD } = {}) {
   let spotter = null, media = null, ctx = null, node = null, src = null;
-  let needsTap = false;
   let state = 'off', wanted = false, lastWake = 0, lastBang = 0, avg = 0;
   const set = s => { if (s !== state) { state = s; onState(s); } };
 
@@ -123,21 +129,27 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
   }
 
   async function openMic() {
+    audioMode('record'); // tell Safari before the mic opens, so playback can be put back afterwards
     media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
-    const AC = window.AudioContext || window.webkitAudioContext;
-    try { ctx = new AC({ sampleRate: RATE }); } catch { ctx = new AC(); }
-    if (ctx.state === 'suspended') await ctx.resume().catch(() => {});
+    if (!ctx) {
+      const AC = window.AudioContext || window.webkitAudioContext;
+      try { ctx = new AC({ sampleRate: RATE }); } catch { ctx = new AC(); }
+      node = ctx.createScriptProcessor(4096, 1, 1);
+      node.onaudioprocess = onAudio;
+      node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
+    }
+    if (ctx.state !== 'running') await ctx.resume().catch(() => {});
     src = ctx.createMediaStreamSource(media);
-    node = ctx.createScriptProcessor(4096, 1, 1);
-    node.onaudioprocess = onAudio;
     src.connect(node);
-    node.connect(ctx.destination); // ScriptProcessor only runs when connected; it outputs silence
   }
+  // Let go of the microphone while keeping the model and the audio graph. The context is suspended,
+  // not closed: closing one mid-reply cuts the reply's own audio short on iOS, and building a fresh
+  // one for every pause churns the audio session, which is what made Pip go quiet.
   function closeMic() {
-    try { node?.disconnect(); src?.disconnect(); } catch { /* already gone */ }
+    try { src?.disconnect(); } catch { /* already gone */ }
     media?.getTracks().forEach(t => t.stop());
-    ctx?.close().catch(() => {});
-    node = src = media = ctx = null;
+    src = media = null;
+    ctx?.suspend().catch(() => {});
   }
 
   return {
@@ -147,11 +159,11 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       if (state === 'listening') return true;
       set('loading');
       try {
-        await ensureSpotter();
-        if (!wanted) { set('off'); return false; }
-        if (media && !media.getTracks().every(t => t.readyState === 'live')) closeMic(); // iOS can end a held stream
+        // The mic first, while the tap that got us here still counts: iOS only allows it inside a
+        // gesture, and that permission lapses after a few seconds — long before a ~10 MB model loads.
         if (!media) await openMic();
-        else { media.getTracks().forEach(t => { t.enabled = true; }); await ctx?.resume().catch(() => {}); }
+        await ensureSpotter();
+        if (!wanted) { closeMic(); set('off'); return false; }
         spotter.reset();
         set('listening');
         return true;
@@ -162,23 +174,17 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
         throw err;
       }
     },
+    // On, but waiting for a tap. iOS only opens the microphone inside a user gesture, so asking on
+    // page load pops a permission prompt nobody asked for and is usually refused anyway.
+    arm() { wanted = true; if (state !== 'listening' && state !== 'loading' && state !== 'paused') set('armed'); },
     // Free the mic (Pip is listening through speech recognition, or talking) without unloading the model.
-    // Soft pause (default) keeps the permission-granted stream open but silent, so resuming never asks for
-    // the mic again (iOS re-prompts on every getUserMedia). { release: true } frees it for speech recognition.
-    pause({ release = false } = {}) {
-      if (state !== 'listening' && state !== 'loading' && !(release && state === 'paused')) return;
-      if (release) closeMic();
-      else { media?.getTracks().forEach(t => { t.enabled = false; }); ctx?.suspend().catch(() => {}); }
-      set('paused');
-    },
-    // Resuming without a tap can be refused; stay paused so the next tap retries instead of dying in 'error'.
+    pause() { if (state === 'listening' || state === 'loading') { closeMic(); set('paused'); } },
     async resume() {
       if (!wanted || state !== 'paused') return false;
       try { return await this.start(); }
-      catch (err) { if (err?.name === 'NotAllowedError' || err?.name === 'NotFoundError') { set('paused'); needsTap = true; } throw err; }
+      // Refused outside a gesture: wait for the next tap rather than giving up for good.
+      catch (err) { if (err?.name === 'NotAllowedError') { set('armed'); return false; } throw err; }
     },
-    get needsTap() { return needsTap; },
-    clearNeedsTap() { needsTap = false; },
     stop() { wanted = false; closeMic(); set('off'); },
   };
 }

@@ -28,3 +28,28 @@ test('keeps closing quotes with their sentence and handles ellipses', () => {
   assert.deepEqual(run(['She said "wow." Then… ', 'nothing for a while. Odd.']),
     ['She said "wow."', 'Then… nothing for a while.', 'Odd.']);
 });
+
+// Pip goes silent on iPhones if the audio session is left in recording mode, so the mode the app
+// asks for has to be exactly right (and setting 'playback' while recording would end the capture).
+test('audioMode names the audio session Safari expects, and only when it changes', async () => {
+  const { audioMode } = await import('../public/voice.js');
+  const had = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const as = value => Object.defineProperty(globalThis, 'navigator', { value, configurable: true, writable: true });
+  const sets = [];
+  try {
+    as({ audioSession: { _t: 'auto', get type() { return this._t; }, set type(v) { sets.push(v); this._t = v; } } });
+    assert.equal(audioMode('record'), true);
+    assert.equal(audioMode('play'), true);
+    audioMode('play'); // already there: nothing to do
+    assert.deepEqual(sets, ['play-and-record', 'playback']);
+
+    as({}); // every other browser routes sound by itself
+    assert.equal(audioMode('play'), false);
+
+    // A browser that knows audioSession but not the value mustn't take the app down with it.
+    as({ audioSession: { get type() { return 'auto'; }, set type(v) { throw new Error('nope'); } } });
+    assert.equal(audioMode('record'), false);
+  } finally {
+    if (had) Object.defineProperty(globalThis, 'navigator', had);
+  }
+});
