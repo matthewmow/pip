@@ -1,4 +1,5 @@
 // app.js — wires the face to the chat box and the Worker's /api/chat.
+import { barTucked, easeToward } from './layout.js';
 import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
@@ -30,8 +31,21 @@ let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null, owner: true, name: '' };
 let notInvited = false;
 
+// Landscape on a phone is a desk display: when idle, the typing row tucks away and the face gets
+// the full height. Portrait is left exactly as it was (see layout.js).
+const landscapePhone = matchMedia('(orientation: landscape) and (max-height: 520px)');
+let insetNow = null, insetAt = 0;
+function bottomInset() {
+  const full = bottom.offsetHeight * 0.9;
+  if (!landscapePhone.matches) { insetNow = null; return full; }
+  const now = performance.now();
+  const target = bottom.classList.contains('tucked') ? 0 : full; // tucked: the caption floats over the face
+  insetNow = insetNow === null ? target : easeToward(insetNow, target, now - insetAt);
+  insetAt = now;
+  return insetNow;
+}
 const face = createFace($('face'), {
-  bottomInset: () => bottom.offsetHeight * 0.9,
+  bottomInset,
   onChange: name => paintChips(name),
   color: store.get('rf_color'),
 });
@@ -666,20 +680,23 @@ function startle() {
   face.fx('jolt');
 }
 
-// Keep the screen on while listening (a dedicated, plugged-in Pip).
+// Keep the screen on for as long as Pip is open (a dedicated desk Pip never locks). It's handed
+// back by the browser whenever the page is hidden, so ask again whenever it's visible or tapped.
 async function holdScreen(on) {
   try {
     if (on && !wakeLock && navigator.wakeLock) { wakeLock = await navigator.wakeLock.request('screen'); wakeLock.addEventListener('release', () => { wakeLock = null; }); }
     if (!on && wakeLock) { await wakeLock.release(); wakeLock = null; }
   } catch { /* not allowed right now (battery saver, hidden page) */ }
 }
-document.addEventListener('visibilitychange', () => { if (wakeOn && document.visibilityState === 'visible') holdScreen(true); });
+document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') holdScreen(true); });
+addEventListener('pointerdown', () => holdScreen(true), { passive: true }); // some browsers only allow it after a tap
+holdScreen(true);
 
 async function setWake(on, { quiet = false } = {}) {
   wakeOn = !!on;
   store.set('rf_wake', wakeOn ? 'on' : '');
   paintWake();
-  if (!wakeOn) { wake.stop(); holdScreen(false); if (!quiet) showCaption('Okay, I\'ll only listen when you hold the mic.'); return; }
+  if (!wakeOn) { wake.stop(); if (!quiet) showCaption('Okay, I\'ll only listen when you hold the mic.'); return; }
   if (!quiet) showCaption('Getting my ears ready…', false, true);
   try {
     await wake.start();
@@ -1121,6 +1138,18 @@ function maybeReloadForUpdate() {
   session.set('rf_updated', Date.now());
   location.reload();
 }
+// Landscape desk display: tuck the typing row away when nothing needs it (rules in layout.js).
+function updateTuck() {
+  const typing = !!$('msg').value || document.activeElement === $('msg');
+  bottom.classList.toggle('tucked', barTucked({
+    landscape: landscapePhone.matches, now: Date.now(), lastTouch, busy, listening: !!mic, ringing: !!ringing,
+    playing: !!(gameOn || videoOn), typing,
+    panelOpen: !tray.classList.contains('hidden') || !sheet.classList.contains('hidden'),
+  }));
+}
+setInterval(updateTuck, 250);
+landscapePhone.addEventListener('change', updateTuck);
+
 setInterval(checkForUpdate, 5 * 60 * 1000);
 setInterval(maybeReloadForUpdate, 15 * 1000);
 document.addEventListener('visibilitychange', () => { if (document.visibilityState === 'visible') checkForUpdate(); });
