@@ -103,7 +103,7 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || face.speaking || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || talking() || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
   weather: () => wx,
 });
 window.life = life; // life.perform('dance') from the console
@@ -225,6 +225,9 @@ function fakeSpeak(text) {
 }
 
 const voiceOn = () => (voice.canSpeak || voice.hostedActive()) && store.get('rf_speak') !== 'off' && !dnd && !priv;
+
+// Pip is talking, or about to: a reply's voice is set up and its audio may still be on the way.
+const talking = () => face.speaking || voice.active();
 
 function hush() {
   clearTimeout(speakTimer);
@@ -683,7 +686,7 @@ function paintWake() {
 }
 
 function wakeWanted() {
-  return wakeOn && !priv && !dnd && !mic && !busy && !face.speaking && !ringing && !pendingWake &&
+  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !ringing && !pendingWake &&
     document.visibilityState === 'visible' && sheet.classList.contains('hidden');
 }
 // Keep the listener in step with what Pip is doing.
@@ -709,7 +712,7 @@ setInterval(() => {
   if (!mic && wake.state !== 'listening' && wake.state !== 'loading') voice.audioMode('play');
   if (followUp) {
     if (!followUpOn() || !wakeOn || videoOn || priv || dnd) followUp = null;
-    else if (face.speaking || busy) followUp.at = Date.now(); // still talking: the window opens after the last word
+    else if (talking() || busy) followUp.at = Date.now(); // still talking: the window opens after the last word
     else if (Date.now() - followUp.at > FOLLOW_GIVE_UP_MS) followUp = null;
   }
   if (!wakeOn) return;
@@ -747,7 +750,7 @@ function heardWake() {
 
 // A loud bang nearby: a little startle (on-device, no AI).
 function startle() {
-  if (busy || mic || priv || dnd || face.speaking || ringing) return;
+  if (busy || mic || priv || dnd || talking() || ringing) return;
   touch();
   face.play([{ name: 'surprised', dur: .7 }, { name: 'curious', dur: 1.2 }]);
   face.fx('jolt');
@@ -1215,7 +1218,7 @@ async function checkForUpdate() {
   if (updateWaiting) maybeReloadForUpdate();
 }
 function idleEnoughToReload() {
-  return !busy && !mic && !face.speaking && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
+  return !busy && !mic && !talking() && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
     !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
 }
 function maybeReloadForUpdate() {
@@ -1267,7 +1270,7 @@ const FELT = {
 const pickOne = list => list[Math.floor(Math.random() * list.length)];
 function feel(kind, value) {
   // Things are only felt when Pip isn't busy with something else (a chat, a game, a video, busy or privacy mode).
-  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || face.speaking || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
+  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || talking() || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
   const hour = new Date().getHours(), awake = (hour >= 7 && hour < 22) || Date.now() - lastTouch < 120000;
   const wasAsleep = life.asleep;
   switch (kind) {

@@ -12,6 +12,10 @@ class StuckRecognition {
   abort() { this.aborted = true; }
 }
 globalThis.webkitSpeechRecognition = StuckRecognition;
+// A browser voice that takes its time to start, like a hosted clip still on its way.
+const spoken = [];
+globalThis.speechSynthesis = { speaking: false, pending: true, getVoices: () => [], speak: u => spoken.push(u), cancel() {} };
+globalThis.SpeechSynthesisUtterance = class { constructor(text) { this.text = text; } };
 globalThis.window ??= {};
 const voice = await import('../public/voice.js');
 
@@ -65,4 +69,17 @@ test('a wake-word start that is paused while the mic opens lets go of the mic an
     delete globalThis.window.AudioContext;
     if (had) Object.defineProperty(globalThis, 'navigator', had);
   }
+});
+
+test('a reply counts as talking from the moment its voice is set up, before any sound starts', () => {
+  let ended = 0;
+  const sp = voice.createSpeaker({ onEnd: () => ended++ });
+  assert.equal(voice.active(), true, 'set up but silent: the mic must stay away');
+  sp.push('Hello there, this is a sentence.');
+  assert.equal(voice.active(), true);
+  spoken.at(-1).onstart(); spoken.at(-1).onend();
+  assert.equal(voice.active(), true, 'between sentences, before end(): still talking');
+  sp.end();
+  assert.equal(voice.active(), false);
+  assert.equal(ended, 1);
 });

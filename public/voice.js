@@ -240,6 +240,10 @@ export function unlock() {
 
 // Whatever is speaking now (a say() call or a speaker), so stopSpeaking() can end it.
 let current = null;
+// True from the moment a reply's voice is set up until its last word ends, including the gaps where
+// audio is still on its way and between sentences. Nothing should take the mic while this is true:
+// face.speaking alone is false in those gaps, and the follow-up window used to cut replies off there.
+export const active = () => current !== null;
 export function stopSpeaking() {
   const c = current; current = null;
   if (canSpeak) synth.cancel();
