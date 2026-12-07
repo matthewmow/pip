@@ -916,7 +916,20 @@ for (const [id, apply] of [
 $('testVoice').onclick = () => {
   voice.unlock();
   const v = voiceSel.value || '';
-  const common = { onStart: () => face.speak(true), onEnd: () => face.speak(false) };
+  // Say what happened: silence can mean the ringer switch, a locked audio context, a tired hosted
+  // voice or no device voices at all, and from the outside they all look the same.
+  const note = $('voiceNote');
+  let started = false;
+  note.hidden = false;
+  note.textContent = 'Testing…';
+  setTimeout(() => {
+    const d = voice.soundCheck();
+    note.textContent = started
+      ? `Sound sent using ${d.hosted ? 'Pip’s own voice' : 'this device’s voice'}. Heard nothing? Check the side switch and the volume.`
+      : `Nothing started: ${d.hosted ? 'Pip’s voice' : 'device voice'}, audio ${d.ctx}, session ${d.session}, ${d.voices} device voices` +
+        `${d.canSpeak ? '' : ', no speech support'}${d.resting ? ', hosted voice resting' : ''}${d.lastError ? ` — ${d.lastError}` : ''}`;
+  }, 2600);
+  const common = { onStart: () => { started = true; face.speak(true); }, onEnd: () => face.speak(false) };
   if (v.startsWith('aura:') && voice.hostedActive()) voice.say('Hi there! This is how I sound.', { hostedVoice: v.slice(5), ...common });
   else if (v.startsWith('aura:')) {
     // Hosted voice not configured on this page yet (e.g. it was set to device voices): turn it on to preview.

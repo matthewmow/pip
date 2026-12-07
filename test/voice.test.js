@@ -38,6 +38,8 @@ test('audioMode names the audio session Safari expects, and only when it changes
   const sets = [];
   try {
     as({ audioSession: { _t: 'auto', get type() { return this._t; }, set type(v) { sets.push(v); this._t = v; } } });
+    assert.equal(audioMode('play'), false); // nothing has recorded: leave Safari's own routing alone
+    assert.deepEqual(sets, []);
     assert.equal(audioMode('record'), true);
     assert.equal(audioMode('play'), true);
     audioMode('play'); // already there: nothing to do

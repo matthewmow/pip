@@ -54,9 +54,15 @@ export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () =>
 //
 // Order matters: 'record' before opening a mic, 'play' only once nothing is capturing (setting
 // 'playback' while a microphone track is live ends that track).
+// Nothing is declared until a microphone is actually opened: left alone, Safari picks the right
+// route by itself, and claiming an exclusive session on a page that never records is a good way to
+// end up with no sound at all.
+let recorded = false;
 export function audioMode(mode) {
   const s = globalThis.navigator?.audioSession;
   if (!s) return false;
+  if (mode === 'record') recorded = true;
+  else if (!recorded) return false;
   const want = mode === 'record' ? 'play-and-record' : 'playback';
   try { if (s.type !== want) s.type = want; return true; } catch { return false; } // older value set
 }
@@ -90,8 +96,18 @@ function pickVoice(name) {
 // setHostedVoice({ voice: 'luna', headers: () => ({...}) }) turns it on; setHostedVoice(null) off.
 // After a 429 (daily limit) or 503 (off on the server) it rests for 10 minutes, using browser voices.
 const AC = globalThis.AudioContext || globalThis.webkitAudioContext;
-let hosted = null, hostedRestUntil = 0;
+let hosted = null, hostedRestUntil = 0, lastError = '';
 let actx = null, analyser = null, levelBuf = null, playing = 0;
+
+// Why Pip might be silent, in one short line for the Test button in settings. Guessing at this
+// from the outside wasted a lot of time; the browser knows, so let it say.
+export function soundCheck() {
+  const s = globalThis.navigator?.audioSession;
+  return {
+    hosted: hostedActive(), canSpeak, voices: voices.length, ctx: actx?.state || 'none',
+    session: s ? s.type : 'none', resting: hostedRestUntil > Date.now(), lastError,
+  };
+}
 
 export function setHostedVoice(cfg) { hosted = cfg?.voice ? { url: '/api/tts', ...cfg } : null; }
 export const hostedActive = () => !!(hosted && AC && Date.now() >= hostedRestUntil);
@@ -125,7 +141,8 @@ async function fetchClip(text, voiceName) {
   });
   if (!res.ok) {
     if (res.status === 429 || res.status === 503) hostedRestUntil = Date.now() + 10 * 60 * 1000;
-    throw new Error(`tts HTTP ${res.status}`);
+    lastError = `tts HTTP ${res.status}`;
+    throw new Error(lastError);
   }
   const bytes = await res.arrayBuffer();
   const c = audioCtx();
@@ -140,7 +157,7 @@ async function fetchClip(text, voiceName) {
 // rate speeds the clip up (and lifts its pitch a touch, which suits a little robot).
 function playClip(buffer, started, done, rate = 1) {
   const c = audioCtx();
-  if (c.state !== 'running') throw new Error('audio locked'); // needs a tap first; caller falls back
+  if (c.state !== 'running') { lastError = `audio ${c.state}`; throw new Error('audio locked'); } // needs a tap first; caller falls back
   const src = c.createBufferSource();
   src.buffer = buffer;
   src.playbackRate.value = rate;
@@ -199,7 +216,7 @@ function utter(text, { voice, rate, pitch }, started, done) {
     safety = setTimeout(finish, (words / (2.8 * rate)) * 1000 + 4000);
   };
   u.onend = finish;
-  u.onerror = finish;
+  u.onerror = ev => { lastError = `speech ${ev?.error || 'error'}`; finish(); };
   synth.speak(u);
   // If speech never starts (blocked, no voices), don't leave the face hanging.
   setTimeout(() => { if (!ended && !synth.speaking && !synth.pending) finish(); }, 2500);
@@ -266,6 +283,7 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
       catch { browserSay(item.text); }
     }, err => {
       if (finished) return;
+      lastError = err.message;
       console.warn('hosted voice failed, using browser voice:', err.message);
       browserSay(item.text);
     });
