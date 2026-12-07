@@ -680,6 +680,9 @@ function wakeWanted() {
 // room from keeping Pip talking to itself forever.
 const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 900, FOLLOW_GIVE_UP_MS = 4000;
 const FOLLOW_WINDOW = { expect: 9000, plain: 5000 }; // includes the second the mic takes to open
+// After "Hey Pip Pip": give up if nothing is said, and never hold the mic longer than this (Safari
+// doesn't always end recognition by itself, and a stuck mic leaves the wake word deaf).
+const AUTO_SILENT_MS = 8000, AUTO_MAX_MS = 30000;
 let followUp = null, followChain = 0, followInfo = null, lastViaVoice = false;
 // A game is a back-and-forth by design (20 questions, mad libs, hangman words), so it isn't held to the
 // FOLLOW_MAX limit, and the lines the games speak themselves keep the window going too.
@@ -789,11 +792,13 @@ function startListening({ auto = false, follow = null } = {}) {
   micBtn.classList.add('on');
   if (!follow) showCaption('Listening…'); // after a reply, leave Pip's words on screen: the eyes say it's listening
   let heard = false, waiting = false, cancelled = false, tries = 0, ended = false, spoke = false;
-  // A follow-up window closes by itself if nothing is said.
-  const winTimer = follow ? setTimeout(() => { if (!spoke) { cancelled = true; session?.stop(); } }, follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : null;
+  // A follow-up window (or the listen after the wake word) closes by itself if nothing is said.
+  const silentMs = follow ? (follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : auto ? AUTO_SILENT_MS : 0;
+  const winTimer = silentMs ? setTimeout(() => { if (!spoke) { cancelled = true; session?.stop(); } }, silentMs) : null;
+  const capTimer = auto ? setTimeout(() => session?.stop(), AUTO_MAX_MS) : null; // sends what was heard
   const finish = () => {
     if (waiting) return; // a retry is on its way
-    clearTimeout(winTimer);
+    clearTimeout(winTimer); clearTimeout(capTimer);
     ended = true;
     mic = null;
     micBtn.classList.remove('on');

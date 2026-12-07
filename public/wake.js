@@ -108,6 +108,10 @@ export async function createSpotter({ keywords = KEYWORDS, threshold = KEYWORD_T
 export function createWake({ onWake = () => {}, onBang = () => {}, onState = () => {}, keywords = KEYWORDS, threshold = KEYWORD_THRESHOLD } = {}) {
   let spotter = null, media = null, ctx = null, node = null, src = null;
   let state = 'off', wanted = false, lastWake = 0, lastBang = 0, avg = 0;
+  // Bumped by pause() and stop(). A start() still waiting on the mic or the model checks it, so a
+  // pause that lands mid-start (hold-to-talk on the same tap that arms the wake word) isn't undone
+  // by the start finishing afterwards and holding the mic while Pip talks.
+  let gen = 0;
   const set = s => { if (s !== state) { state = s; onState(s); } };
 
   async function ensureSpotter() {
@@ -158,16 +162,20 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       wanted = true;
       if (state === 'listening') return true;
       set('loading');
+      const g = gen;
       try {
         // The mic first, while the tap that got us here still counts: iOS only allows it inside a
         // gesture, and that permission lapses after a few seconds — long before a ~10 MB model loads.
         if (!media) await openMic();
+        if (g !== gen) { closeMic(); return false; } // paused or stopped while the mic was opening
         await ensureSpotter();
+        if (g !== gen) { closeMic(); return false; }
         if (!wanted) { closeMic(); set('off'); return false; }
         spotter.reset();
         set('listening');
         return true;
       } catch (err) {
+        if (g !== gen) { closeMic(); return false; } // already paused or stopped: that state stands
         console.error('wake word failed:', err);
         closeMic();
         set('error');
@@ -185,13 +193,13 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       ensureSpotter().catch(() => {});
     },
     // Free the mic (Pip is listening through speech recognition, or talking) without unloading the model.
-    pause() { if (state === 'listening' || state === 'loading') { closeMic(); set('paused'); } },
+    pause() { if (state === 'listening' || state === 'loading') { gen++; closeMic(); set('paused'); } },
     async resume() {
       if (!wanted || state !== 'paused') return false;
       try { return await this.start(); }
       // Refused outside a gesture: wait for the next tap rather than giving up for good.
       catch (err) { if (err?.name === 'NotAllowedError') { set('armed'); return false; } throw err; }
     },
-    stop() { wanted = false; closeMic(); set('off'); },
+    stop() { wanted = false; gen++; closeMic(); set('off'); },
   };
 }

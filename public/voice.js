@@ -8,6 +8,7 @@ const Recognition = globalThis.SpeechRecognition || globalThis.webkitSpeechRecog
 const synth = globalThis.speechSynthesis;
 
 export const canListen = !!Recognition;
+export const LISTEN_STOP_GRACE_MS = 2000;
 export const canSpeak = !!synth && typeof SpeechSynthesisUtterance !== 'undefined';
 
 // ---------- listening ----------
@@ -34,15 +35,22 @@ export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () =>
     onInterim((finalText + interimText).trim());
   };
   rec.onerror = ev => { if (ev.error !== 'aborted' && ev.error !== 'no-speech') onError(ev.error); };
-  rec.onend = () => {
+  const end = () => {
     if (done) return;
     done = true;
     const text = (finalText + ' ' + interimText).trim();
     if (text) onFinal(text);
     onEnd();
   };
+  rec.onend = end;
   try { rec.start(); } catch (err) { onError(err.name || 'start-failed'); done = true; onEnd(); }
-  return { stop() { try { rec.stop(); } catch { /* already stopped */ } } };
+  return {
+    stop() {
+      try { rec.stop(); } catch { /* already stopped */ }
+      // Safari now and then never fires onend, which would hold the mic (and the wake word) forever.
+      setTimeout(() => { if (!done) { try { rec.abort(); } catch { /* gone */ } end(); } }, LISTEN_STOP_GRACE_MS);
+    },
+  };
 }
 
 // ---------- audio routing (iOS) ----------
@@ -138,11 +146,27 @@ export function level() {
   return Math.min(1, Math.sqrt(sum / levelBuf.length) * 5);
 }
 
-async function fetchClip(text, voiceName) {
+// Settle within ms or reject, so a request or an audio resume that never answers can't leave Pip
+// stuck mid-reply: the caller falls back to a browser voice instead.
+export function within(promise, ms, what = 'timeout') {
+  let t;
+  return Promise.race([promise, new Promise((_, reject) => { t = setTimeout(() => reject(new Error(what)), ms); })])
+    .finally(() => clearTimeout(t));
+}
+export const CLIP_TIMEOUT_MS = 10000, RESUME_TIMEOUT_MS = 1500;
+
+function fetchClip(text, voiceName) {
+  const ctl = globalThis.AbortController ? new AbortController() : null;
+  return within(loadClip(text, voiceName, ctl?.signal), CLIP_TIMEOUT_MS, 'tts timeout')
+    .catch(err => { ctl?.abort(); if (err.message === 'tts timeout') lastError = err.message; throw err; });
+}
+
+async function loadClip(text, voiceName, signal) {
   const res = await fetch(hosted.url, {
     method: 'POST',
     headers: { 'content-type': 'application/json', ...(hosted.headers?.() || {}) },
     body: JSON.stringify({ text, voice: voiceName }),
+    signal,
   });
   if (!res.ok) {
     if (res.status === 429 || res.status === 503) hostedRestUntil = Date.now() + 10 * 60 * 1000;
@@ -285,7 +309,9 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
       if (finished) return;
       // iOS suspends the context between gestures, and again when a microphone comes and goes.
       const c = audioCtx();
-      if (c && c.state !== 'running') await c.resume().catch(() => {});
+      // On iOS, resume() outside a gesture can stay pending forever; give up quickly and let
+      // playClip throw, so this sentence falls back to a browser voice instead of hanging.
+      if (c && c.state !== 'running') await within(c.resume(), RESUME_TIMEOUT_MS, 'resume timeout').catch(() => {});
       if (finished) return;
       try { stopAudio = playClip(buffer, begin, next, hostedRate); }
       catch { browserSay(item.text); }

@@ -47,6 +47,37 @@ Test tools (expression and behaviour tray, number-key shortcuts) show only for t
 
 Ideas for later: let each skill be switched on or off in settings, and show "what can you do?" as a little skills card.
 
+## Device test pass (Dec 2026)
+The newest voice work has only been tried in tests and on the laptop. Run this on the dedicated iPhone (Home Screen app, plugged in, landscape) and tick as it passes. When something fails, open settings → Test sound and note what it shows; for follow-ups run `followInfo()` in the console.
+
+**Hosted voice and routing**
+- [ ] First reply after opening the app is audible, on the speaker (not the earpiece), with the silent switch on
+- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip Pip"
+- [ ] Long reply (ask for a story): no gaps between sentences, mouth moves with the words
+- [ ] Turn on airplane mode mid-reply: Pip finishes with the phone's own voice instead of hanging (TTS timeout, 10 s)
+- [ ] Leave Pip alone 10+ minutes, then talk: the first reply still plays (audio resume after idle)
+
+**Wake word**
+- [ ] First tap after opening arms the mic with at most one permission prompt
+- [ ] Hold the face to talk on that very first tap: one prompt, Pip hears you, and the reply isn't routed to the earpiece (start/pause race fix)
+- [ ] "Hey Pip Pip" from across the desk, 10 tries: note how many land
+- [ ] Ten minutes of normal talk or TV nearby: note any false wake-ups
+- [ ] Say "Hey Pip Pip" then nothing: "I didn't catch that" after about 8 s, and the ear button glows again
+- [ ] A loud clap: a startle, but no wake
+
+**Follow-ups**
+- [ ] Ask a question by voice; answer Pip's question back without the wake word
+- [ ] Say "thanks, bye": no follow-up window opens
+- [ ] Say nothing after a reply: the window closes quietly, and the wake word works afterwards
+- [ ] 20 questions entirely by voice, start to finish
+- [ ] Typing a message never opens a follow-up window
+
+**Everything else that holds the mic or the speaker**
+- [ ] A reminder rings while the wake word is on, and listening resumes afterwards
+- [ ] During a video: "Hey Pip Pip, stop the video" works, the video's own sound doesn't wake Pip, and no follow-up windows open
+- [ ] Privacy tap and busy mode: the ear button goes dim and nothing listens
+- [ ] A deploy while Pip is idle: it reloads, says it got an upgrade, and the wake word re-arms on the next tap
+
 ## Milestones
 
 ### M1 — Face ✅
@@ -233,7 +264,9 @@ Done when: I can say "Hey Pip Pip" across the desk and it reliably answers, with
 
 Done when: Pip notices me sit down, greets me by name, and looks at whoever is talking, all without streaming video anywhere.
 
-### M9 — Calendar awareness
+### M9 — Calendar awareness (on hold)
+**On hold (Dec 7, 2026): not sure Pip should read the calendar at all.** Kept for reference.
+
 - [ ] Busy mode automatically during meetings and calls; perks up between them ("That was a long one. Coffee?")
 - [ ] Source: a published calendar feed (ICS URL) fetched by the Worker is the simplest route; Microsoft Graph needs an app registration, which at work may need IT approval
 - [ ] Only free/busy and titles if needed; no calendar details shown on screen
