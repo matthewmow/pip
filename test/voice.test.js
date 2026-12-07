@@ -63,3 +63,16 @@ test('audioMode names the audio session Safari expects, and only when it changes
     if (had) Object.defineProperty(globalThis, 'navigator', had);
   }
 });
+
+test('long lines are spoken in pieces short enough for the hosted voice', async () => {
+  const { speechPieces, chunkText, PIECE_MAX } = await import('../public/voice.js');
+  const story = 'Once upon a time a purple llama ate seven pancakes. '.repeat(20);
+  const pieces = speechPieces(story).flatMap(p => chunkText(p));
+  assert.ok(pieces.length >= 20);
+  assert.ok(pieces.every(p => p.length <= PIECE_MAX));
+  assert.equal(pieces.join(' ').replace(/\s+/g, ' ').trim(), story.trim());
+  const run = 'and then '.repeat(100); // one sentence with no full stop
+  const parts = chunkText(run);
+  assert.ok(parts.length > 1 && parts.every(p => p.length <= PIECE_MAX));
+  assert.equal(parts.join(' '), run.trim());
+});

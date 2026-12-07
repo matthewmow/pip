@@ -705,7 +705,15 @@ let followUp = null, followChain = 0, followInfo = null, lastViaVoice = false;
 // A game is a back-and-forth by design (20 questions, mad libs, hangman words), so it isn't held to the
 // FOLLOW_MAX limit, and the lines the games speak themselves keep the window going too.
 const gamePlaying = () => wg.playing || ttt.active;
-function armForGame() { if (lastViaVoice && gamePlaying() && followUpOn() && wakeOn) followUp = { expect: true, at: Date.now() }; }
+// While a game waits for an answer (a mad-libs word, a move), keep listening for up to GAME_WAIT_MS
+// so a kid can stop and think: each window is long, and one that ends in silence opens again.
+const GAME_WINDOW_MS = 20000, GAME_WAIT_MS = 60000;
+let gameWaitUntil = 0;
+function armForGame() {
+  if (!(lastViaVoice && gamePlaying() && followUpOn() && wakeOn)) return;
+  followUp = { expect: true, game: true, at: Date.now() };
+  gameWaitUntil = Date.now() + GAME_WAIT_MS;
+}
 const followUpOn = () => (store.get('rf_followup') || (profile() === 'work' ? 'off' : 'on')) !== 'off';
 window.followInfo = () => ({ ...followInfo, pending: followUp, chain: followChain });
 let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
@@ -813,23 +821,31 @@ function startListening({ auto = false, follow = null } = {}) {
   if (!follow) showCaption(auto ? 'Yes?' : 'Listening…'); // after a reply, leave Pip's words on screen: the eyes say it's listening
   let heard = false, waiting = false, cancelled = false, tries = 0, ended = false, spoke = false;
   // A follow-up window (or the listen after the wake word) closes by itself if nothing is said.
-  const silentMs = follow ? (follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : auto ? AUTO_SILENT_MS : 0;
+  const silentMs = follow ? (follow.game ? GAME_WINDOW_MS : follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : auto ? AUTO_SILENT_MS : 0;
   const winTimer = silentMs ? setTimeout(() => { if (!spoke) { cancelled = true; session?.stop(); } }, silentMs) : null;
   const capTimer = auto ? setTimeout(() => session?.stop(), AUTO_MAX_MS) : null; // sends what was heard
   const finish = () => {
     if (waiting) return; // a retry is on its way
     clearTimeout(winTimer); clearTimeout(capTimer);
+    document.body.classList.remove('hearing');
     ended = true;
     mic = null;
     micBtn.classList.remove('on');
     voice.audioMode('play');
     voice.unlock(); // no gesture after "Hey Pip Pip", so at least wake the audio back up
-    if (!heard && follow) { followInfo = { ...followInfo, outcome: 'silent' }; face.set('neutral'); settleLater(); } // nobody answered: back to waiting for the wake word
+    if (!heard && follow?.game && gamePlaying() && Date.now() < gameWaitUntil) { // still thinking: keep listening
+      followInfo = { ...followInfo, outcome: 'silent, still waiting' };
+      followUp = { expect: true, game: true, at: Date.now() };
+    } else if (!heard && follow) { followInfo = { ...followInfo, outcome: 'silent' }; face.set('neutral'); settleLater(); } // nobody answered: back to waiting for the wake word
     else if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
   };
   const begin = () => voice.listen({
     continuous: !auto, // after "Hey Pip Pip", stop when they pause
-    onReady: () => { if (auto && !ended) face.set('listening'); },
+    onReady: () => {
+      if (ended) return;
+      if (auto) face.set('listening');
+      document.body.classList.add('hearing'); // a game panel covers the eyes: it glows instead
+    },
     onInterim: text => { if (text) { spoke = true; clearTimeout(winTimer); showCaption(text); } },
     onFinal: text => { heard = true; lastViaVoice = true; if (follow) followInfo = { ...followInfo, outcome: 'heard' }; send(text); },
     onError: code => {

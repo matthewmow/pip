@@ -203,6 +203,9 @@ button.linkrow.plain { background: none; border: 0; border-radius: 0; min-height
 .cell.o { color: var(--glow); text-shadow: 0 0 12px var(--glow); }
 .cell.win { background: color-mix(in srgb, var(--glow) 30%, transparent); border-color: var(--glow); }
 .cell:disabled { opacity: 1; cursor: default; }
+/* The mic is really open: a panel over the face glows and says so (the eyes can't be seen). */
+.hearing .game-card { box-shadow: 0 0 24px rgba(0, 0, 0, .6), 0 0 0 3px var(--glow), 0 0 36px var(--glow); }
+.hearing .game-card::after { content: '🎤 Go ahead!'; text-align: center; font-weight: 600; color: var(--glow); }
 .game-foot { display: flex; align-items: center; justify-content: space-between; gap: 8px; min-height: 40px; }
 .game-hint { font-size: 13px; color: var(--dim); }
 .game-again[hidden] { display: none; }

@@ -289,11 +289,33 @@ const DEFAULTS = { rate: 1.1, pitch: 1.25 };
 // say(text, { voice, rate, pitch, hostedVoice, engine, onStart, onEnd }) speaks the text,
 // interrupting anything already speaking. onEnd always fires exactly once.
 // engine: 'device' forces the browser's own voices; hostedVoice overrides the hosted speaker.
+// Long lines (a finished mad lib) go sentence by sentence: the first starts sooner, and each stays
+// under the hosted voice's per-request cap (600 characters) instead of failing over to a device voice.
 export function say(text, { onStart = () => {}, onEnd = () => {}, ...opts } = {}) {
   if (!text) { onEnd(); return; }
   const sp = createSpeaker({ onStart, onEnd, ...opts });
-  sp.push(text);
+  speechPieces(text).forEach(p => sp.push(p));
   sp.end();
+}
+export function speechPieces(text) {
+  const sp = sentenceSplitter();
+  return [...sp.feed(String(text) + ' '), sp.flush()].filter(s => s.trim());
+}
+
+// Break a piece longer than max at a comma, else a space, so no one request is too long.
+export const PIECE_MAX = 400;
+export function chunkText(text, max = PIECE_MAX) {
+  const out = [];
+  let s = String(text).trim();
+  while (s.length > max) {
+    let cut = s.lastIndexOf(', ', max);
+    if (cut < max / 3) cut = s.lastIndexOf(' ', max);
+    if (cut < max / 3) cut = max;
+    out.push(s.slice(0, cut + 1).trim());
+    s = s.slice(cut + 1).trim();
+  }
+  if (s) out.push(s);
+  return out;
 }
 
 // A speaker for a reply that arrives in pieces: push() sentences as they come and they play
@@ -362,9 +384,11 @@ export function createSpeaker({ onStart = () => {}, onPause = () => {}, onEnd = 
   return {
     push(text) {
       if (finished || !text?.trim()) return;
-      const item = { text: text.trim() };
-      if (useHosted()) { item.clip = fetchClip(item.text, hv()); item.clip.catch(() => {}); }
-      queue.push(item);
+      for (const piece of chunkText(text)) {
+        const item = { text: piece };
+        if (useHosted()) { item.clip = fetchClip(item.text, hv()); item.clip.catch(() => {}); }
+        queue.push(item);
+      }
       if (!busy) next();
     },
     end() { closed = true; if (!busy && !queue.length) finishAll(); },
