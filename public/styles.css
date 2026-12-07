@@ -26,6 +26,12 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .icon svg { display: block; }
 .icon[aria-pressed="true"] { opacity: .95; background: rgba(94, 242, 255, .2); border-color: var(--glow); color: #fff; }
 #top [hidden] { display: none; }
+/* Build stamp: small enough to ignore, there when you need to check which deploy this is. */
+#build {
+  position: fixed; top: calc(6px + env(safe-area-inset-top)); left: calc(8px + env(safe-area-inset-left));
+  font: 9px/1 ui-monospace, Menlo, Consolas, monospace; letter-spacing: .02em;
+  color: currentColor; opacity: .28; pointer-events: none; user-select: none;
+}
 #wakeBtn.live { box-shadow: 0 0 10px var(--glow); }
 #wakeBtn.armed { opacity: .5; background: transparent; box-shadow: none; }
 #wakeBtn.loading { animation: pulse 1.2s ease-in-out infinite; }

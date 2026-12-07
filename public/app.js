@@ -8,7 +8,7 @@ import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
 import { createTicTacToe } from './games.js';
 import { createWordGames } from './wordgames.js';
-import { isTestBuild } from './channel.js';
+import { isTestBuild, buildLabel } from './channel.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -144,6 +144,7 @@ let settingsReadyDone;
 const settingsReady = new Promise(r => { settingsReadyDone = r; });
 setTimeout(() => settingsReadyDone(), 4000); // never wait forever
 fetch('/api/health').then(r => r.json()).then(d => {
+  $('build').textContent = buildLabel(d.version, d.built); // the build this screen loaded, until it reloads
   personas = Array.isArray(d.personalities) ? d.personalities : [];
   defaultPersona = d.defaultPersonality || defaultPersona;
   $('memoryLink').hidden = !d.memory;

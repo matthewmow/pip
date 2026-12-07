@@ -17,6 +17,7 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 
 ## Updates reach open screens by themselves
 - `/api/health` returns `version` (the deploy's id from the `CF_VERSION_METADATA` binding). Open Pip screens check it every 5 minutes and whenever the app comes back to the front, and reload themselves once Pip is idle (not talking, listening, ringing, typing, or touched in the last 45 s). The conversation carries over through `sessionStorage` (`rf_conv`), and Pip says it got an upgrade.
+- A tiny build stamp in the top-left corner (`#build`, `buildLabel()` in `channel.js`) shows the deploy time and the start of the version id the screen loaded (`/api/health` `built` and `version`), or `dev` locally, so a test can be matched to a deploy.
 - `public/_headers` sets `Cache-Control: no-cache` so a reload always revalidates (unchanged files are cheap 304s).
 - If a new feature has a state that a reload would interrupt (a game in progress, a video playing), add it to `idleEnoughToReload()` in `app.js`.
 - Prompt skills (`src/skills.js`) are live on the very next message after a deploy, with no reload at all.

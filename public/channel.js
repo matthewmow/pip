@@ -9,3 +9,15 @@ export function isTestBuild(hostname = '') {
   if (host.endsWith('.workers.dev')) return host.split('.')[0] !== 'pip';
   return false; // some other custom domain: assume it is the real thing
 }
+
+// The tiny build stamp in the corner, so you can tell which deploy a screen is running:
+// "12-07 14:32 · 3f9a1c" (local deploy time and the start of the version id), or "dev" locally.
+export function buildLabel(version, built, tz) {
+  if (!version) return 'dev';
+  const id = String(version).replace(/-/g, '').slice(0, 6);
+  const t = built ? new Date(built) : null;
+  if (!t || isNaN(t)) return id;
+  const p = Object.fromEntries(new Intl.DateTimeFormat('en-US', { month: '2-digit', day: '2-digit', hour: '2-digit', minute: '2-digit', hourCycle: 'h23', timeZone: tz })
+    .formatToParts(t).map(x => [x.type, x.value]));
+  return `${p.month}-${p.day} ${p.hour}:${p.minute} · ${id}`;
+}
