@@ -16,7 +16,9 @@ export const canSpeak = !!synth && typeof SpeechSynthesisUtterance !== 'undefine
 // returns { stop() }. stop() ends listening and delivers whatever was heard via onFinal.
 // continuous: true for push-to-talk (we stop it on release); false after the wake word, so it
 // stops by itself when the person pauses.
-export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () => {}, onError = () => {}, lang, continuous = true } = {}) {
+// onReady() fires once the microphone is actually capturing (audiostart), which on an iPhone can be
+// a second after start(): anything said before it is lost, so the app shows the listening face then.
+export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () => {}, onError = () => {}, onReady = () => {}, lang, continuous = true } = {}) {
   if (!canListen) { onError('unsupported'); onEnd(); return { stop() {} }; }
   const rec = new Recognition();
   rec.lang = lang || navigator.language || 'en-US';
@@ -24,7 +26,11 @@ export function listen({ onInterim = () => {}, onFinal = () => {}, onEnd = () =>
   rec.continuous = continuous;
   rec.maxAlternatives = 1;
 
-  let finalText = '', interimText = '', done = false;
+  let finalText = '', interimText = '', done = false, ready = false;
+  const nowReady = () => { if (!ready && !done) { ready = true; onReady(); } };
+  rec.onaudiostart = nowReady;
+  // A browser without audiostart: the service starting is the next best sign.
+  rec.onstart = () => setTimeout(nowReady, 400);
   rec.onresult = ev => {
     interimText = '';
     for (let i = ev.resultIndex; i < ev.results.length; i++) {

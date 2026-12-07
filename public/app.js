@@ -693,7 +693,10 @@ function wakeWanted() {
 // Follow-ups: after Pip answers, listen briefly for what you say next, so a conversation doesn't need
 // "Hey Pip Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
 // room from keeping Pip talking to itself forever.
-const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 900, FOLLOW_GIVE_UP_MS = 4000;
+// The settle used to be 900 ms to ride out gaps between sentences; talking() covers those now, and in
+// games (mad libs) people answer the instant Pip stops, so the mic should be opening by then.
+const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 300, FOLLOW_GIVE_UP_MS = 4000;
+const RECONCILE_MS = 100; // cheap checks; a slow tick added up to 0.4 s before a follow-up could start
 const FOLLOW_WINDOW = { expect: 7000, plain: 4000 }; // includes the second the mic takes to open (9 s / 5 s felt long on the phone)
 // After "Hey Pip Pip": give up if nothing is said, and never hold the mic longer than this (Safari
 // doesn't always end recognition by itself, and a stuck mic leaves the wake word deaf).
@@ -717,8 +720,8 @@ setInterval(() => {
   }
   if (!wakeOn) return;
   if (wakeWanted()) {
-    // Wait a beat before taking the mic back. Between two sentences, or while a search runs, Pip
-    // can look idle for a moment, and reopening the mic for that costs a permission prompt on iOS.
+    // Wait a beat before taking the mic back: reopening it costs a permission prompt on iOS, so the
+    // wake word waits a second. A follow-up only waits FOLLOW_SETTLE_MS, since someone is answering.
     freeSince ||= Date.now();
     if (followUp && (followChain < FOLLOW_MAX || gamePlaying()) && Date.now() - freeSince > FOLLOW_SETTLE_MS && document.activeElement !== $('msg') && !$('msg').value) {
       const f = followUp; followUp = null; followChain++;
@@ -730,7 +733,7 @@ setInterval(() => {
     freeSince = 0;
     if (wake.state === 'listening') wake.pause();
   }
-}, 400);
+}, RECONCILE_MS);
 
 // An armed wake word is waiting for a gesture to open the mic with (iOS refuses it otherwise).
 // This listens after the tap has been dealt with, so waking Pip up and starting to listen can
@@ -803,9 +806,11 @@ function startListening({ auto = false, follow = null } = {}) {
   voice.unlock();
   hush();
   clearTimeout(idleTimer);
-  face.set('listening');
+  // Holding to talk shows the listening face straight away. Hands-free, it waits until the mic is
+  // really open, so the eyes changing means "go ahead" (answering sooner gets lost).
+  if (!auto) face.set('listening');
   micBtn.classList.add('on');
-  if (!follow) showCaption('Listening…'); // after a reply, leave Pip's words on screen: the eyes say it's listening
+  if (!follow) showCaption(auto ? 'Yes?' : 'Listening…'); // after a reply, leave Pip's words on screen: the eyes say it's listening
   let heard = false, waiting = false, cancelled = false, tries = 0, ended = false, spoke = false;
   // A follow-up window (or the listen after the wake word) closes by itself if nothing is said.
   const silentMs = follow ? (follow.expect ? FOLLOW_WINDOW.expect : FOLLOW_WINDOW.plain) : auto ? AUTO_SILENT_MS : 0;
@@ -824,6 +829,7 @@ function startListening({ auto = false, follow = null } = {}) {
   };
   const begin = () => voice.listen({
     continuous: !auto, // after "Hey Pip Pip", stop when they pause
+    onReady: () => { if (auto && !ended) face.set('listening'); },
     onInterim: text => { if (text) { spoke = true; clearTimeout(winTimer); showCaption(text); } },
     onFinal: text => { heard = true; lastViaVoice = true; if (follow) followInfo = { ...followInfo, outcome: 'heard' }; send(text); },
     onError: code => {

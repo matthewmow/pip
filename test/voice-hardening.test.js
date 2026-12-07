@@ -83,3 +83,18 @@ test('a reply counts as talking from the moment its voice is set up, before any 
   assert.equal(voice.active(), false);
   assert.equal(ended, 1);
 });
+
+test('listen() says when the mic is really capturing, once, and not after it ended', () => {
+  let ready = 0;
+  const s = voice.listen({ onReady: () => ready++ });
+  const rec = StuckRecognition.last;
+  assert.equal(ready, 0, 'start() alone is not ready');
+  rec.onaudiostart(); rec.onaudiostart();
+  assert.equal(ready, 1);
+  s.stop(); rec.onend();
+  const s2 = voice.listen({ onReady: () => ready++ });
+  StuckRecognition.last.onend();
+  StuckRecognition.last.onaudiostart();
+  assert.equal(ready, 1, 'ended before the mic opened: never ready');
+  s2.stop();
+});
