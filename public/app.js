@@ -718,6 +718,8 @@ function startListening({ auto = false } = {}) {
     ended = true;
     mic = null;
     micBtn.classList.remove('on');
+    voice.audioMode('play');
+    voice.unlock(); // no gesture after "Hey Pip Pip", so at least wake the audio back up
     if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
   };
   const begin = () => voice.listen({
@@ -760,8 +762,9 @@ micBtn.addEventListener('pointerdown', ev => {
   micBtn.setPointerCapture(ev.pointerId); // keep the release even if the finger slides off
   startListening();
 });
-micBtn.addEventListener('pointerup', stopListening);
-micBtn.addEventListener('pointercancel', stopListening);
+// Letting go is a gesture, and it lands just before the reply does: iOS needs one to put sound
+// back on the speaker after the microphone has had it, or the first reply plays to nobody.
+for (const type of ['pointerup', 'pointercancel']) micBtn.addEventListener(type, () => { stopListening(); voice.unlock(); });
 micBtn.addEventListener('contextmenu', ev => ev.preventDefault()); // long-press menu on mobile
 micBtn.addEventListener('keydown', ev => {
   if ((ev.key === ' ' || ev.key === 'Enter') && !ev.repeat) { ev.preventDefault(); startListening(); }
@@ -782,7 +785,7 @@ canvas.addEventListener('pointerdown', ev => {
   holdTimer = setTimeout(startListening, HOLD_MS);
 });
 for (const type of ['pointerup', 'pointercancel']) {
-  canvas.addEventListener(type, () => { clearTimeout(holdTimer); stopListening(); });
+  canvas.addEventListener(type, () => { clearTimeout(holdTimer); stopListening(); voice.unlock(); });
 }
 canvas.addEventListener('contextmenu', ev => ev.preventDefault());
 
