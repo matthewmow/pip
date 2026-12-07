@@ -704,7 +704,12 @@ async function ttsApi(request, env, ctx) {
 
   let audio;
   try { audio = await synthesize(env, text, speaker); }
-  catch (err) { console.error('TTS failed:', err); return json({ error: 'Voice service error.' }, 502); }
+  catch (err) {
+    console.error('TTS failed:', err);
+    // Say why (trimmed), so a failing voice can be diagnosed from the Test button without the dashboard.
+    const why = String(err?.message || err).replace(/\s+/g, ' ').slice(0, 160);
+    return json({ error: 'Voice service error.', detail: why }, 502);
+  }
   if (env.DB) later(ctx, addUsage(env.DB, uid, 'tts_chars', text.length));
   return new Response(audio, { headers: { 'content-type': 'audio/mpeg', 'cache-control': 'no-store' } });
 }

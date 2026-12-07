@@ -146,7 +146,8 @@ async function fetchClip(text, voiceName) {
   });
   if (!res.ok) {
     if (res.status === 429 || res.status === 503) hostedRestUntil = Date.now() + 10 * 60 * 1000;
-    lastError = `tts HTTP ${res.status}`;
+    const detail = (await res.json().catch(() => null))?.detail;
+    lastError = `tts HTTP ${res.status}${detail ? `: ${detail}` : ''}`;
     throw new Error(lastError);
   }
   const bytes = await res.arrayBuffer();
