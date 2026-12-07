@@ -260,18 +260,39 @@ Done when: I can say "Hey Pip" across the desk and it reliably answers, without 
 - [x] "What am I holding?" — one photo on request (built Dec 7, 2026): Claude sets the express `camera` field, or tap the camera button. Front camera, camera-on light, 3-2-1 countdown, one ~640 px JPEG with the next message, camera off. Never stored (`src/camera.js`, `public/camera.js`). Blocked in busy and privacy modes; the wake word is paused while the camera is open
 - [x] Tried on the iPhone (Dec 7): hold-to-talk "what am I holding?" → the camera opened by itself after Pip's reply (no "Tap to show me" needed), countdown fine, key fob identified correctly, spoken answer and follow-up worked
 - [ ] Still to try: asking with "Hey Pip" (no touch at all) and the camera button; something with writing on it
-- [ ] Next step toward the goal: on-device face detection only (is someone there, roughly where), a few frames a second while the screen is on. No recognition yet, nothing leaves the phone. Lets Pip look at you and notice someone arriving
-- [ ] Always-on local presence: cheap on-device motion and face detection (no Claude calls) to notice someone sitting down, someone walking by, or that I'm back after a while
-- [ ] Gaze follows the detected face instead of the touch point
-- [ ] Face recognition on the device: enrol by saying "this is Matt" (browser face-embedding library); greet by name and pick up where we left off. Expect misses in dim light and at odd angles
-- [ ] Hello once a day per person: remember the last greeting per person (on the device), greet on the first sighting of the day only
-- [ ] Unknown face that stays a few seconds: "Hi! I don't think we've met. What's your name?", then offer to remember them (opt-in; at work, coworkers choose)
-- [ ] Faces never leave the device; enrolment is opt-in only; everyone else is just "a visitor"
-- [ ] One frame to Claude only on request or meaningful events, never continuous video (cost and privacy)
-- [ ] Visible camera-on indicator, and the privacy tap turns it off
-- [ ] Check that Dana is comfortable with an always-on camera at home; coworkers opt in at work
+- Note: iOS asked for camera permission the first time, as expected. Check whether the Home Screen app remembers it after a restart (step 2 needs that)
 
-Done when: Pip notices me sit down, greets me by name, and looks at whoever is talking, all without streaming video anywhere.
+#### The plan from here (written Dec 7, 2026)
+Four steps, each one useful on its own and tried on the iPhone before the next. Rules for all of them: frames are processed on the phone and never sent anywhere (only the "what am I holding?" photo ever goes to Claude, and only when asked); face data lives on the device only; a camera-on dot shows whenever the camera is on; busy mode, privacy mode and a hidden or locked screen turn it off.
+
+**Step 2 — Notice people (face detection, no names).** Pip sees *that* someone is there and roughly where, nothing more.
+- [ ] Spike first (about 30 min): keep the front camera open while the wake word listens, on the iPhone. Does "Hey Pip" still work? Does Pip's voice stay on the speaker? Does iOS ask again for the camera or mic? If this fails, step 2 waits and the camera stays photo-only
+- [ ] Detector: MediaPipe Face Detector (tasks-vision, BlazeFace short-range: a tiny model plus a few MB of WebAssembly, cached like the wake-word model; verify sizes). Vendored under `public/faces/`, no build step. Safari has no built-in FaceDetector API, so this is the route
+- [ ] `public/presence.js`: a pure state machine (tested like `senses.js`): frames in → events out: `arrived` (a face for about 1.5 s), `left` (no face for about 10 s), `back` (arrived after 20+ minutes away), plus where the face is. Two or three checks a second, from a small 320 px frame
+- [ ] Setting `rf_eyes` (per device, off by default), with the camera-on dot always visible while it's on. Pause it whenever the camera is needed for a photo, and while Pip is busy, private, hidden or in a video
+- [ ] React with no Claude call: eyes follow the face instead of the touch point; a little perk-up on `arrived`; on `back` after a long gap, one short spoken hello from Claude ("Welcome back!"), at most once an hour
+- [ ] Measure battery and heat over an hour on the plugged-in phone; slow to one check a second if it runs warm
+- [ ] Ask Dana about a camera that watches at home (it only notices, nothing is saved or sent) before turning it on there
+
+**Step 3 — Know who it is (recognition, on the device).**
+- [ ] Spike: pick a face-embedding model that runs in Safari (candidates: a MobileFaceNet or ArcFace ONNX model with onnxruntime-web, or the Human library). Check speed on the iPhone and how often it confuses two family members
+- [ ] Enrol by asking: "Hey Pip, this is Griffin" (or Pip asks, see step 4) → Claude sets a new express field (`enroll: { name }`) → the browser takes about 10 face samples over a few seconds, asking them to turn their head a little, and stores only the numbers (an embedding), never the photos, in IndexedDB on that device
+- [ ] Each profile keeps its own list: home faces stay on the home phone, work faces on the work one. A page in settings lists who Pip knows and forgets anyone with one tap
+- [ ] Recognition runs only when step 2 says someone `arrived`, not every frame. Below a confidence threshold it is "someone", never a guess
+- [ ] Owner enrols family (Griffin is a minor: only with you there); at work, each coworker opts in themselves
+
+**Step 4 — Hello once a day, and asking strangers their name.**
+- [ ] When a known face arrives and hasn't been greeted today (stored per person per day on the device), Pip says hello by name, unprompted. The browser sends one chat with `activity: "Griffin just showed up (first time today)"`; Claude writes the hello, so it's warm and varies. One Claude call per person per day
+- [ ] Unknown face that stays about 5 seconds and isn't talking to Pip already: "Hi! I don't think we've met. What's your name?" At most once per visit, never while busy or private; at work, gentler and less often
+- [ ] After they say their name, Pip asks before remembering: "Want me to remember your face so I can say hi next time?" Only a clear yes enrols (step 3). A no is respected for that visit
+- [ ] Hello lines also work when the phone is handed to someone (the face changes): handing it to Griffin gets "Hi Griffin!"
+
+**Decisions to make first**
+- Is the camera on all the time the screen is on, or only during the day (like quiet hours)? Suggest: same quiet hours as Pip's sleep (22–6), when it's off
+- Home and work: on at both, or home first? Suggest home first, with you and Griffin, then work once it's reliable
+- Where the greeting comes from: Claude (warm, varied, a fraction of a cent a day) or fixed lines (free, instant). Suggest Claude, with a fixed line as fallback offline
+
+Done when: Pip notices me sit down, greets me by name once a day, greets Griffin when I hand him the phone, asks a stranger their name, and looks at whoever is talking, all without sending video anywhere.
 
 ### M9 — Calendar awareness (on hold)
 **On hold (Dec 7, 2026): not sure Pip should read the calendar at all.** Kept for reference.
