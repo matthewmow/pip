@@ -679,6 +679,7 @@ let mic = null; // active listen session
 
 function startListening({ auto = false } = {}) {
   if (mic || busy || priv || !voice.canListen) return;
+  const wasListening = wake.state === 'listening';
   wake.pause({ release: true }); // one microphone at a time
   touch();
   voice.unlock();
@@ -687,12 +688,18 @@ function startListening({ auto = false } = {}) {
   face.set('listening');
   micBtn.classList.add('on');
   showCaption('Listening…');
-  let heard = false;
-  mic = voice.listen({
+  let heard = false, retrying = false, cancelled = false;
+  const begin = () => voice.listen({
     continuous: !auto, // after "Hey Pip Pip", stop when they pause
     onInterim: text => { if (text) showCaption(text); },
     onFinal: text => { heard = true; send(text); },
     onError: code => {
+      // iOS is slow to let go of the wake-word mic: on "no microphone", try once more shortly.
+      if (code === 'audio-capture' && wasListening && !retrying && !cancelled) {
+        retrying = true;
+        setTimeout(() => { if (cancelled) { retrying = false; endSession(); } else { retrying = false; cur = begin(); } }, 700);
+        return;
+      }
       const msg = {
         'not-allowed': 'I need permission to use the microphone.',
         'service-not-allowed': 'Speech recognition is turned off in this browser.',
@@ -705,12 +712,15 @@ function startListening({ auto = false } = {}) {
       showCaption(msg, true);
       settleLater();
     },
-    onEnd: () => {
-      mic = null;
-      micBtn.classList.remove('on');
-      if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
-    },
+    onEnd: () => { if (!retrying) endSession(); },
   });
+  const endSession = () => {
+    mic = null;
+    micBtn.classList.remove('on');
+    if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
+  };
+  let cur = begin();
+  mic = { stop() { cancelled = true; cur.stop(); } };
 }
 
 function stopListening() { mic?.stop(); }
