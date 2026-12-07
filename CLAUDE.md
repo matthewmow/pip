@@ -69,7 +69,7 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 
 ## One microphone, and iOS audio routing
 These rules are what make the wake word and Pip's voice coexist on an iPhone. Breaking any one of them makes Pip go silent, or makes iOS ask for the microphone over and over.
-- Only one thing holds the mic at a time: the wake word (`wake.js`) or speech recognition (`voice.listen`). The 400 ms reconciler in `app.js` is the only place that decides which; behaviours and features must not open a mic of their own.
+- Only one thing holds the mic at a time: the wake word (`wake.js`) or speech recognition (`voice.listen`). The reconciler in `app.js` is the only place that decides which; behaviours and features must not open a mic of their own.
 - Holding the mic puts the page in a play-and-record audio session, where iOS routes Pip's own voice to the earpiece (quiet or silent) and lingers there for a moment after the mic closes. No web API forces the speaker while recording, so **the mic is released whenever Pip talks**, and `voice.audioMode('record' | 'play')` names the mode: `'record'` before any `getUserMedia`, `'play'` only once nothing is capturing (setting it while a mic track is live ends that track).
 - `wake.js` keeps one AudioContext for the life of the page and suspends it; closing one mid-reply cuts off the reply's own audio.
 - iOS only opens the mic inside a user gesture, and the gesture lapses after a few seconds, so `wake.start()` opens the mic *before* loading the ~10 MB model and never runs on page load: `wake.arm()` waits for the first tap (state `'armed'`). A refused resume goes back to `'armed'`, not `'error'`.
