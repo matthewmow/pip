@@ -75,6 +75,9 @@ function targetFor(name, eye) {
 export function createFace(canvas, opts = {}) {
   const ctx = canvas.getContext('2d');
   const bottomInset = opts.bottomInset || (() => 0);
+  // Room taken from the sides, e.g. a video on one half of a landscape screen: the face then centres
+  // and sizes itself in what is left.
+  const sideInset = opts.sideInset || (() => ({ left: 0, right: 0 }));
   const onChange = opts.onChange || (() => {});
 
   let W = 0, H = 0, dpr = 1;
@@ -193,14 +196,15 @@ export function createFace(canvas, opts = {}) {
   }
 
   const areaH = () => Math.max(160, H - bottomInset());
+  const areaX = () => { const { left = 0, right = 0 } = sideInset(); return { cx: (left + W - right) / 2, w: Math.max(200, W - left - right) }; };
 
   function draw(now) {
     const t = now / 1000, e = EXPR[shown] || {}, slow = !!e.slow;
     ctx.setTransform(1, 0, 0, 1, 0, 0); ctx.fillStyle = BG; ctx.fillRect(0, 0, canvas.width, canvas.height);
-    const aH = areaH(), s = Math.min(W / 620, aH / 440);
+    const aH = areaH(), ax = areaX(), s = Math.min(ax.w / 620, aH / 440);
     const breath = Math.sin(t * (slow ? 1.1 : 1.8)) * (slow ? 6 : 3), bob = Math.sin(t * 3.2) * 5 * cur.bob;
     const fo = fxOffsets(now);
-    ctx.setTransform(s * dpr, 0, 0, s * dpr, W / 2 * dpr, aH / 2 * dpr);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, aH / 2 * dpr);
     const ck = clk.a, peek = clockPeek(now);
     if (ck > .02) {
       // the clock steps aside for a sign or a thought bubble hanging above the face
@@ -487,7 +491,7 @@ export function createFace(canvas, opts = {}) {
   function drawHand(now, col) {
     const p = (now - hand.t0) / hand.dur;
     if (p >= 1) { hand = null; return; }
-    const aH = areaH(), s = Math.min(W / 620, aH / 440), bottom = aH / s / 2;
+    const aH = areaH(), ax = areaX(), s = Math.min(ax.w / 620, aH / 440), bottom = aH / s / 2;
     const rise = Math.min(1, p / .18, (1 - p) / .18);  // up, hold, down
     let x = 255, y = bottom + 120 - rise * (bottom - 40), rot = -.2;
     if (hand.kind === 'wave') rot += Math.sin((now - hand.t0) / 1000 * 13) * .45 * Math.min(1, rise * 2);
@@ -496,7 +500,7 @@ export function createFace(canvas, opts = {}) {
       x += (hand.tx - x) * k; y += (hand.ty - y) * k; rot = -.9 * k - .2;
     }
     ctx.save();
-    ctx.setTransform(s * dpr, 0, 0, s * dpr, W / 2 * dpr, aH / 2 * dpr);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, aH / 2 * dpr);
     ctx.translate(x, y); ctx.rotate(rot);
     ctx.shadowColor = col; ctx.shadowBlur = 14;
     ctx.fillStyle = col; ctx.globalAlpha = .25;
@@ -610,8 +614,8 @@ export function createFace(canvas, opts = {}) {
 
   // pointer: eyes follow, tap = poke
   function pointerAt(ev) {
-    const a = areaH();
-    pX = Math.max(-1, Math.min(1, (ev.clientX - W / 2) / (W / 2)));
+    const a = areaH(), ax = areaX();
+    pX = Math.max(-1, Math.min(1, (ev.clientX - ax.cx) / (ax.w / 2)));
     pY = Math.max(-1, Math.min(1, (ev.clientY - a / 2) / (a / 2)));
     lastPtr = performance.now();
   }

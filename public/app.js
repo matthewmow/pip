@@ -44,8 +44,18 @@ function bottomInset() {
   insetAt = now;
   return insetNow;
 }
+// Video in landscape: the video takes the left half and Pip the right (see .video in styles.css).
+const videoSplit = () => videoOn && landscapePhone.matches;
+let sideNow = 0, sideAt = 0;
+function sideInset() {
+  const now = performance.now();
+  const target = videoSplit() ? innerWidth / 2 : 0;
+  sideNow = easeToward(sideNow, target, now - sideAt);
+  sideAt = now;
+  return { left: sideNow < .5 ? 0 : sideNow, right: 0 }; // exactly 0 when idle, so portrait is untouched
+}
 const face = createFace($('face'), {
-  bottomInset,
+  bottomInset, sideInset,
   onChange: name => paintChips(name),
   color: store.get('rf_color'),
 });
@@ -516,7 +526,7 @@ function showVideo({ id, title }) {
   $('videoTitle').textContent = title || 'Video';
   $('videoFrame').src = `https://www.youtube-nocookie.com/embed/${id}?autoplay=1&playsinline=1&rel=0&modestbranding=1`;
   videoBox.hidden = false;
-  face.hide(.62); face.set('happy');
+  face.hide(videoSplit() ? 0 : .62); face.set('happy');
 }
 function closeVideo() {
   if (!videoOn) return;
@@ -526,7 +536,14 @@ function closeVideo() {
   face.hide(0);
 }
 $('videoClose').onclick = () => closeVideo();
-setInterval(() => { if (videoOn && !face.speaking) face.hide(.62); }, 1000); // stay peeking even after a little performance
+window.showVideo = showVideo; window.closeVideo = closeVideo; // for trying it from the console, like window.ttt
+setInterval(() => {
+  if (!videoOn) return;
+  if (videoSplit()) { // landscape: Pip sits beside the video, watching it now and then looking back at you
+    face.hide(0);
+    if (!face.speaking) face.look(Math.random() < .12 ? 0 : -.75, 0, 1500);
+  } else if (!face.speaking) face.hide(.62); // portrait: stay peeking even after a little performance
+}, 1000);
 
 // The weather outside (Open-Meteo via the Worker): rain or snow falls past the face, and Pip
 // dresses for it now and then (the "weather" behaviour in personality.js).
@@ -1148,7 +1165,7 @@ function updateTuck() {
   }));
 }
 setInterval(updateTuck, 250);
-landscapePhone.addEventListener('change', updateTuck);
+landscapePhone.addEventListener('change', () => { updateTuck(); if (videoOn) face.hide(videoSplit() ? 0 : .62); });
 
 setInterval(checkForUpdate, 5 * 60 * 1000);
 setInterval(maybeReloadForUpdate, 15 * 1000);
