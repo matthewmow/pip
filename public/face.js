@@ -8,7 +8,7 @@ const BG = '#000';
 
 const DEF = {
   w: 150, h: 170, r: 46, lidL: 0, lidR: 0, lidTilt: 0, bot: 0,
-  scaleL: 1, scaleR: 1, tilt: 0, yOff: 0, heart: 0, bob: 0, pulse: 0, sway: 0,
+  scaleL: 1, scaleR: 1, tilt: 0, yOff: 0, heart: 0, bob: 0, pulse: 0, sway: 0, breathe: 0,
   col: [94, 242, 255],
 };
 
@@ -42,12 +42,14 @@ const POSES = {
   eyeroll: { lidL: .38, lidR: .38 },
   shrug: { tilt: .1, scaleL: 1.08, scaleR: .94, lidR: .12 },
   cozy: { bot: .35, lidL: .2, lidR: .2 },
+  meditate: { lidL: .72, lidR: .72, gaze: [0, .2], yOff: 6, dim: .55, slow: 1, breathe: 1 }, // guided meditation: eyes low, the face breathes
   shy: { scaleL: .8, scaleR: .94, lidL: .3, lidR: .24, bot: .45, gaze: [-.55, .4] }, // thanked or complimented
   doze: { lidL: .78, lidR: .78, gaze: [0, .35], yOff: 14, dim: .6, slow: 1 },
   asleep: { lidL: .93, lidR: .93, gaze: [0, .3], yOff: 16, dim: .5, slow: 1, mark: 'z' },
 };
 export const POSE_NAMES = Object.keys(POSES);
-const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse', 'sway'];
+export const BREATH_SECS = 8; // one slow breath, in and out, for the meditate pose
+const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR', 'tilt', 'yOff', 'heart', 'bob', 'pulse', 'sway', 'breathe'];
 export const PROPS = ['glasses', 'book', 'headphones', 'cap', 'partyhat', 'mug', 'sunglasses', 'umbrella', 'scarf'];
 // Weather falling past the face: face.sky('rain' | 'snow' | null).
 export const SKIES = ['rain', 'snow'];
@@ -223,6 +225,7 @@ export function createFace(canvas, opts = {}) {
       ctx.rotate(-clk.peekDir * peek * .14);
     }
     ctx.rotate(cur.tilt + Math.sin(t * 4.2) * .13 * cur.sway + fo.rot);
+    if (cur.breathe > .01) { const k = 1 + Math.sin(t * Math.PI * 2 / BREATH_SECS) * .07 * cur.breathe; ctx.scale(k, k); } // in for 4 s, out for 4 s
     ctx.translate(gx * 55 + fo.x, gy * 38 + cur.yOff + breath + bob + fo.y);
     const col = `rgb(${cur.col.map(v => Math.round(v))})`;
     const b = blinkAmt(now, slow), sp = EYE_HALF_GAP - Math.abs(gx) * 10;

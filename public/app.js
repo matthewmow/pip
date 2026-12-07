@@ -11,6 +11,7 @@ import { createWordGames } from './wordgames.js';
 import { isTestBuild, buildLabel } from './channel.js';
 import { cameraSupported, openCamera, snap, closeCamera } from './camera.js';
 import { MOMENTS, dueMoments, markFired } from './moments.js';
+import { createMeditation } from './meditation.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -31,6 +32,8 @@ const profile = () => (store.get('rf_profile') === 'work' ? 'work' : 'home');
 // Busy (headphones, quiet) and privacy (mic off, asleep) are per device too.
 let dnd = store.get('rf_busy') === 'on', priv = store.get('rf_private') === 'on';
 let cameraOn = false; // from the moment a photo is wanted until it's sent or cancelled (see lookWithCamera)
+let med = null, medPending = false; // guided meditation (see startMeditation)
+const meditating = () => medPending || !!med?.active;
 let gameOn = false, videoOn = false, wx = null; // a game or video on screen; the weather outside
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null, owner: true, name: '' };
@@ -106,7 +109,7 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || talking() || cameraOn || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || talking() || cameraOn || meditating() || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
   weather: () => wx,
 });
 window.life = life; // life.perform('dance') from the console
@@ -152,6 +155,7 @@ fetch('/api/health').then(r => r.json()).then(d => {
   defaultPersona = d.defaultPersonality || defaultPersona;
   $('memoryLink').hidden = !d.memory;
   $('diaryLink').hidden = !d.memory;
+  $('journalLink').hidden = !d.memory;
   tts = { on: !!d.tts, speakers: Array.isArray(d.speakers) ? d.speakers : [], defaultSpeaker: d.defaultSpeaker || 'luna' };
   account.mode = d.auth || account.mode;
   configureVoice();
@@ -399,10 +403,10 @@ const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good qu
 // Send a message and play the reply as it streams in: the face changes as soon as the
 // emotion arrives, the caption fills in word by word, and each finished sentence is
 // spoken while the rest is still on its way.
-async function send(text, { image = null } = {}) {
+async function send(text, { image = null, journalRange = null } = {}) {
   if (busy || priv || !text.trim()) return;
-  if (!image && ttt.active && ttt.handleText(text)) { touch(); return; } // a move, rematch or quit: no need to ask Claude
-  if (!image && wg.active && wg.handleText(text)) { touch(); return; } // a letter, a mad-libs word or quit
+  if (!image && !journalRange && ttt.active && ttt.handleText(text)) { touch(); return; } // a move, rematch or quit: no need to ask Claude
+  if (!image && !journalRange && wg.active && wg.handleText(text)) { touch(); return; } // a letter, a mad-libs word or quit
   wg.beforeSend(text);
   touch();
   followUp = null;
@@ -436,7 +440,7 @@ async function send(text, { image = null } = {}) {
       method: 'POST',
       headers: authHeaders(),
       body: JSON.stringify({
-        stream: true, messages: history, image: image || undefined, turns: convTurns[convId], personality: persona()?.id, conversationId: convId, timezone,
+        stream: true, messages: history, image: image || undefined, journalRange: journalRange || undefined, turns: convTurns[convId], personality: persona()?.id, conversationId: convId, timezone,
         activity, clock: face.clockOn || undefined, wordgame: wg.state(), onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
@@ -484,6 +488,9 @@ async function send(text, { image = null } = {}) {
     if (reply.camera && cameraSupported() && !priv && !dnd) { cameraOn = true; followUp = null; afterTalking(() => { if (cameraOn) lookWithCamera(); }); } // Pip asked to see (unless cancelled meanwhile)
     if (reply.quietMinutes) afterTalking(() => quietFor(reply.quietMinutes)); // "shh": busy mode that ends by itself
     if (reply.toss) showToss(reply.toss, reply.tossResult);
+    if (reply.journalSaved) holdSign('📓 Saved to your journal', 3000);
+    if (reply.journalLook) afterTalking(() => send('Go ahead.', { journalRange: reply.journalLook })); // the entries come with this one
+    if (reply.meditate && !priv && !dnd) { medPending = true; followUp = null; afterTalking(() => startMeditation(reply.meditate)); }
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
     if (reply.sign) holdSign(reply.sign);
@@ -517,7 +524,7 @@ async function send(text, { image = null } = {}) {
 // moments.js says what's due (top of the hour, lunch, quitting time, Friday, Monday, midnight,
 // Valentine's, a windy day); Pip plays it only when free and awake, at most one per check.
 const convTurns = {};
-const freeForMoment = () => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn &&
+const freeForMoment = () => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() &&
   !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && !life.asleep;
 let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); } catch { return {}; } })();
 function checkMoments() {
@@ -576,6 +583,41 @@ function showToss(kind, result) {
   life.perform(kind === 'coin' ? 'flip' : 'roll');
   if (result != null) setTimeout(() => holdSign(kind === 'coin' ? `🪙 ${String(result)[0].toUpperCase()}${String(result).slice(1)}!` : `🎲 ${result}`, 4000), 1100);
 }
+
+// ---------- guided meditation ----------
+// Claude writes the script ("meditate"); Pip dims into the breathing 'meditate' pose, chimes, reads each
+// step slowly with quiet pauses, and chimes again at the end. No mic while it runs (meditating() is in
+// wakeWanted); a tap anywhere stops it.
+med = createMeditation({
+  speak: text => new Promise(done => {
+    showCaption(text);
+    if (!voiceOn()) return setTimeout(done, text.split(/\s+/).length * 450 + 500);
+    voice.say(text, { voice: store.get('rf_voice'), ...persona()?.voice, rate: .9, pitch: 1.05, onStart: () => face.speak(true), onEnd: () => { face.speak(false); done(); } });
+  }),
+  onEnd: completed => {
+    clearInterval(medTimer); $('medi').hidden = true;
+    face.pose(null); face.set(completed ? 'happy' : 'neutral');
+    sfx.play('chime');
+    showCaption(completed ? 'Welcome back. Nice work.' : 'Okay, we can stop there.');
+    heldActivity = `leading a ${medMinutes}-minute guided meditation${completed ? '' : ' (they stopped early)'}`;
+    touch(); settleLater();
+  },
+});
+let medTimer = null, medMinutes = 0;
+function startMeditation(plan) {
+  medPending = false;
+  if (priv || dnd || !plan?.steps?.length) return;
+  medMinutes = plan.minutes;
+  life.stop(); hush(); followUp = null;
+  face.set('neutral'); face.pose('meditate');
+  sfx.play('chime');
+  const chip = $('medi'), tick = () => { const s = med.secondsLeft(); chip.textContent = `🧘 ${Math.floor(s / 60)}:${String(s % 60).padStart(2, '0')} · tap to stop`; };
+  med.start(plan); tick(); chip.hidden = false;
+  clearInterval(medTimer); medTimer = setInterval(tick, 1000);
+}
+function stopMeditation() { medPending = false; if (med?.active) { hush(); med.stop(); } }
+// A tap anywhere ends it (and does nothing else: no boop, no hold-to-talk).
+addEventListener('pointerdown', ev => { if (!med?.active) return; ev.stopPropagation(); ev.preventDefault(); stopMeditation(); }, { capture: true });
 
 // ---------- camera: "what am I holding?" (first step of M8) ----------
 // Claude sets "camera" (or you tap the camera button): once Pip has finished talking, the front camera
@@ -769,7 +811,7 @@ function setBusy(on) {
   dnd = !!on;
   if (!dnd) store.set('rf_quiet_until', ''); // turning busy off by hand ends a timed "shh" too
   store.set('rf_busy', dnd ? 'on' : '');
-  if (dnd) { hush(); stopListening(); endCamera(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
+  if (dnd) { hush(); stopListening(); endCamera(); stopMeditation(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
   else { face.prop('headphones', focusing); if (!priv) { life.interact(); face.set('happy'); showCaption('Headphones off. I\'m all ears!'); } }
   paintModes();
 }
@@ -778,7 +820,7 @@ function setPrivate(on) {
   priv = !!on;
   store.set('rf_private', priv ? 'on' : '');
   if (priv) {
-    hush(); stopListening(); endCamera(); clearTimeout(holdTimer);
+    hush(); stopListening(); endCamera(); stopMeditation(); clearTimeout(holdTimer);
     life.sleepNow();
     showCaption('Privacy mode: mic off, eyes closed.');
   } else {
@@ -822,7 +864,7 @@ function paintWake() {
 }
 
 function wakeWanted() {
-  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !cameraOn && !ringing && !pendingWake &&
+  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !cameraOn && !meditating() && !ringing && !pendingWake &&
     document.visibilityState === 'visible' && sheet.classList.contains('hidden');
 }
 // Keep the listener in step with what Pip is doing.
@@ -941,7 +983,7 @@ wakeBtn.onclick = () => { voice.unlock(); setWake(!wakeOn); };
 let mic = null; // active listen session
 
 function startListening({ auto = false, follow = null } = {}) {
-  if (mic || busy || priv || cameraOn || !voice.canListen) return;
+  if (mic || busy || priv || cameraOn || meditating() || !voice.canListen) return;
   if (!follow) { followChain = 0; followUp = null; }
   const hadMic = wake.state === 'listening';
   wake.pause(); // one microphone at a time
@@ -1376,7 +1418,7 @@ async function checkForUpdate() {
   if (updateWaiting) maybeReloadForUpdate();
 }
 function idleEnoughToReload() {
-  return !busy && !mic && !talking() && !cameraOn && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
+  return !busy && !mic && !talking() && !cameraOn && !meditating() && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
     !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
 }
 function maybeReloadForUpdate() {
@@ -1428,7 +1470,7 @@ const FELT = {
 const pickOne = list => list[Math.floor(Math.random() * list.length)];
 function feel(kind, value) {
   // Things are only felt when Pip isn't busy with something else (a chat, a game, a video, busy or privacy mode).
-  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || talking() || cameraOn || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
+  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || talking() || cameraOn || meditating() || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
   const hour = new Date().getHours(), awake = (hour >= 7 && hour < 22) || Date.now() - lastTouch < 120000;
   const wasAsleep = life.asleep;
   switch (kind) {

@@ -13,6 +13,8 @@ import {
 } from './reminders.js';
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { cleanImage, withImage } from './camera.js';
+import { addJournal, listJournal, deleteJournal, journalSummary, journalRange, journalPrompt, cleanEntry, cleanRange, JOURNAL_RANGES } from './journal.js';
+import { cleanMeditation } from './meditation.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
 import { SKILLS, EYE_COLORS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
@@ -86,7 +88,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'�
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
   reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false, wordgame = null,
-  coin = 'heads', die = 4, turns = 0,
+  coin = 'heads', die = 4, turns = 0, journal = '',
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -134,7 +136,7 @@ ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
 
 Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
-If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.
+${journal ? journal + '\n' : ''}If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.
 If they ask you to flip a coin, it lands ${coin}; if they ask you to roll a die, it shows ${die}. Say the result and set "toss".${LONG_CHAT.includes(turns) ? `
 You two have been chatting for a while (${turns} messages from them). If it fits, suggest a cozy break, like a tea break, once. Don't if they're in the middle of something.` : ''}`;
   return { stable, live };
@@ -182,6 +184,19 @@ const EXPRESS_TOOL = {
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
       quiet_minutes: { type: 'integer', description: 'Optional. They asked you to hush ("shh", "be quiet"): go quiet for this many minutes (10 unless they say). Busy mode turns off by itself after.' },
       toss: { type: 'string', enum: ['coin', 'dice'], description: 'Optional. You flipped a coin or rolled a die (use the result given at the end of your instructions); the app animates it.' },
+      journal: {
+        type: 'object', description: 'Optional. Save an entry in their personal journal (see the journal skill): their own words, lightly tidied, first person.',
+        properties: { text: { type: 'string' } }, required: ['text'],
+      },
+      journal_look: { type: 'string', enum: JOURNAL_RANGES, description: 'Optional. Read back or reflect on their journal for this range; the entries arrive with their next message.' },
+      meditate: {
+        type: 'object', description: 'Optional. Lead a guided meditation (see the meditation skill): minutes, and the script as steps, each a line or two to say and a pause in seconds after it.',
+        properties: {
+          minutes: { type: 'integer' },
+          steps: { type: 'array', items: { type: 'object', properties: { say: { type: 'string' }, pause: { type: 'number' } }, required: ['say'] } },
+        },
+        required: ['minutes', 'steps'],
+      },
       camera: { type: 'boolean', description: 'Optional. True to take one photo with your front camera because they want you to look at something (see the camera skill).' },
       clock: {
         type: 'object', description: 'Optional. Show or hide the floating clock on your screen.',
@@ -278,6 +293,11 @@ export function parseReply(data) {
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
   if (input.camera === true) reply.camera = true;
+  const entry = cleanEntry(input.journal?.text);
+  if (entry) reply.journal = entry;
+  if (cleanRange(input.journal_look)) reply.journalLook = input.journal_look;
+  const med = cleanMeditation(input.meditate);
+  if (med) reply.meditate = med;
   if (Number.isFinite(input.quiet_minutes) && input.quiet_minutes > 0) reply.quietMinutes = Math.min(120, Math.max(1, Math.round(input.quiet_minutes)));
   if (input.toss === 'coin' || input.toss === 'dice') reply.toss = input.toss;
   if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
@@ -300,7 +320,7 @@ export function parseReply(data) {
 }
 
 // What the browser gets: say, emotion, look, act, onboarded, sign, restyle (plus reminders it set, added by the chat handler).
-const forBrowser = ({ remember, forget, requests, ...rest }) => rest;
+const forBrowser = ({ remember, forget, requests, journal, ...rest }) => rest; // journal text is saved, not sent back
 
 // Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
 // gives { text: 'Hel', done: false } for "say". Handles escapes; returns null if the key hasn't started.
@@ -492,12 +512,16 @@ async function chat(request, env, ctx) {
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
   const profile = profileFrom(request);
   const onboarding = body.onboarding === true;
-  let memory = null, reminders = null, diary = null;
+  let memory = null, reminders = null, diary = null, journal = '';
+  const lookBack = cleanRange(body.journalRange); // the turn after journal_look: their entries for that range
   const weatherP = getWeather(request.cf).catch(() => null); // cached at the edge; runs alongside the database reads
   if (env.DB) {
     try { memory = await loadMemory(env.DB, uid, convId, profile); } catch (err) { console.error('memory load failed:', err); }
     try { reminders = await upcomingForPrompt(env.DB, uid, Date.now(), profile); } catch (err) { console.error('reminders load failed:', err); }
     try { diary = await latestEntry(env.DB, uid, profile); } catch (err) { console.error('diary load failed:', err); }
+    try {
+      journal = journalPrompt({ summary: await journalSummary(env.DB, uid, profile, tz), range: lookBack, entries: lookBack ? await journalRange(env.DB, uid, profile, lookBack, tz) : null });
+    } catch (err) { console.error('journal load failed:', err); }
   }
   const weather = await weatherP;
 
@@ -510,7 +534,7 @@ async function chat(request, env, ctx) {
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
     memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
-    coin, die, turns: Number.isInteger(body.turns) ? body.turns : 0,
+    coin, die, turns: Number.isInteger(body.turns) ? body.turns : 0, journal,
   });
   const res = await claudeFetch(env, {
     model,
@@ -541,6 +565,10 @@ async function chat(request, env, ctx) {
   const setReminders = async reply => {
     const extra = {};
     if (reply.toss) extra.tossResult = reply.toss === 'coin' ? coin : die;
+    if (reply.journal && env.DB) {
+      try { if (await addJournal(env.DB, uid, profile, reply.journal, tz)) extra.journalSaved = true; }
+      catch (err) { console.error('journal save failed:', err); }
+    }
     if (reply.video) {
       const ok = await checkYoutube(reply.video);
       if (ok) extra.video = ok; else { extra.video = null; extra.videoMissing = true; }
@@ -690,6 +718,18 @@ async function peopleApi(request, env, path) {
 }
 
 // ---------- /api/weather and /api/diary ----------
+// GET /api/journal — every entry this person can see in this profile; DELETE /api/journal/<id>.
+async function journalApi(request, env, path) {
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  if (!env.DB) return json({ error: 'The journal needs the D1 database.' }, 503);
+  const profile = profileFrom(request);
+  if (path === '/api/journal' && request.method === 'GET') return json({ entries: await listJournal(env.DB, who.uid, profile), profile });
+  const m = path.match(/^\/api\/journal\/(\d+)$/);
+  if (m && request.method === 'DELETE') return (await deleteJournal(env.DB, who.uid, profile, Number(m[1]))) ? json({ ok: true }) : json({ error: 'Not found' }, 404);
+  return json({ error: 'Not found' }, 404);
+}
+
 // POST /api/diag — a sound trace from a screen, logged for `npm run tail` and not stored anywhere.
 async function diagApi(request, env) {
   if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
@@ -769,6 +809,7 @@ export default {
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/weather') return weatherApi(request, env);
     if (pathname === '/api/diag') return diagApi(request, env);
+    if (pathname === '/api/journal' || pathname.startsWith('/api/journal/')) return journalApi(request, env, pathname);
     if (pathname === '/api/diary') return diaryApi(request, env);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
     if (pathname.startsWith('/api/push/')) return pushApi(request, env, pathname);

@@ -203,6 +203,10 @@ button.linkrow.plain { background: none; border: 0; border-radius: 0; min-height
 .cell.o { color: var(--glow); text-shadow: 0 0 12px var(--glow); }
 .cell.win { background: color-mix(in srgb, var(--glow) 30%, transparent); border-color: var(--glow); }
 .cell:disabled { opacity: 1; cursor: default; }
+/* ---------- guided meditation: a quiet timer chip ---------- */
+.medi { position: fixed; left: 50%; bottom: calc(18px + env(safe-area-inset-bottom)); transform: translateX(-50%); z-index: 6; padding: 8px 16px; border-radius: 999px; border: 1px solid color-mix(in srgb, var(--glow) 40%, transparent); color: var(--dim); font-size: 14px; background: rgba(0, 0, 0, .6); pointer-events: none; }
+.medi[hidden] { display: none; }
+
 /* ---------- camera: one photo on request ---------- */
 .cam { position: fixed; inset: 0; display: grid; place-items: center; padding: 16px; z-index: 6; background: rgba(0, 0, 0, .35); }
 .cam.hidden { display: none; }

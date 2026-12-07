@@ -161,6 +161,14 @@ export const SKILLS = [
     prompt: () => `Camera: you have a front camera, but you only see when asked. When they want you to look at something ("what am I holding?", "look at this", "what do you see?"), set "camera" true and say something short like "Ooh, let me see! Hold it up." The app counts down, takes one photo and sends it with their next message. When a photo comes, answer what they asked about it in a sentence or two, warmly and specifically. People may be in the photo: be kind, don't comment on looks unless asked, and never guess who someone is from their face. If the photo is too dark or blurry, say so and offer to try again. You can't take videos or watch continuously.`,
   },
   {
+    id: 'journal', name: 'Personal journal', where: 'both', how: 'tool + app',
+    prompt: () => `Journal: they can keep a personal journal with you. When they want to remember something from their day ("I want to remember some stuff from today", "journal time"), ask one short, warm question at a time (the best part of today? anything else worth remembering?), then save it with "journal" {text}: their own words, lightly tidied, first person, a few sentences, and say it's saved. Only save when they mean to journal, and don't repeat what's already saved today. To read back or reflect ("what did I write last week?", "reflect on my year"), set "journal_look" to "week", "month", "year" or "all" and say you'll take a look; the entries come with their next message. Their journal is private to them.`,
+  },
+  {
+    id: 'meditate', name: 'Guided meditation', where: 'both', how: 'tool + app',
+    prompt: () => `Meditation: when they want to meditate, calm down or take a breather, ask how long if they didn't say (3, 5 or 10 minutes are good; up to 30). Then set "meditate" {minutes, steps}: a calm script of 6 to 20 steps, each one or two gentle, simple sentences with a pause in seconds after it for breathing and quiet. Settle in with the breath, then a body scan, a simple focus or a kind thought, then a gentle return at the end. In "say" give only a soft line to begin, like "Let's begin. Get comfortable and let your eyes close." Your screen dims and breathes with them and reads the steps slowly. No jokes, nothing upbeat or loud.`,
+  },
+  {
     id: 'hush', name: 'Shh: quiet for a while', where: 'both', how: 'tool + app',
     prompt: () => 'Shh: if they say "shh", "be quiet" or "quiet for a bit", answer with just a tiny "Okay, shh." and set "quiet_minutes" (10 unless they say how long). Your busy mode turns on and switches itself off afterwards.',
   },

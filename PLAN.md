@@ -32,6 +32,8 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Shh: quiet for a while (`quiet_minutes`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Flip a coin, roll a die (`toss`, result chosen by the Worker) | both | tool + app | ✅ built Dec 7, needs testing |
 | Shy when thanked or complimented (act `shy`) | both | tool | ✅ built Dec 7, needs testing |
+| Guided meditation (`meditate`) | both | tool + app | ✅ built Dec 7, needs testing |
+| Personal journal (`journal`, `journal_look`, My journal page) | both | tool + app | ✅ built Dec 7, needs testing |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
 | Tic-tac-toe on screen (tap or say a square; Pip's moves checked in the browser, beatable on purpose, takes turns going first, score on the sign) | both | app + tool (`game`) | ✅ M11 |
 | YouTube videos and music (Claude finds the link with web search; Pip peeks over the video) | both, short clips at work | app + tool (`video`, `stop_video`) | ✅ M11 |
@@ -471,9 +473,11 @@ Things that could set Pip off, sorted against what exists. Status: ✅ built (ne
 **Bigger projects:** holidays and costumes (N19–N23, new props), a sound classifier (N34–N36, N38), Simon and the reaction test (N56, N58), a favorite team (N30).
 
 ## Wishlist
-- [ ] **Guided meditation (Matt, Dec 7):** "Hey Pip, let's meditate" → Pip asks how long (3, 5, 10 minutes), then guides it itself: a calm script from Claude read slowly in Pip's voice with long pauses, the eyes dim and breathe in and out (a slow pulse), a soft chime to start and end. Quiet hours and busy mode style: nothing else interrupts. Could also offer a YouTube guided meditation through the video skill
-- [ ] **The Daily Calm:** Calm has no public API and its sessions are licensed, so Pip can't play them itself. What works: Pip opens the Calm app or calm.com on request (a link), or plays one of Calm's own free YouTube uploads through the video skill
-- [ ] **Daily journal (Matt, Dec 7):** "Hey Pip, I want to remember some stuff from today" → Pip asks one or two questions (the best part of today? anything you want to remember?), saves the answers as a dated journal entry (new table with `user_id` and `profile`, separate from facts), and reads them back on request ("what did I write last week?"). After a while, "reflect on my year" → Claude reads the entries and sums up the journey: highlights, patterns, how things changed. A Journal page beside the Memory and Diary pages; private to each person; export and delete
+- [x] **Guided meditation** (built Dec 7, 2026): "Hey Pip, let's meditate" → Pip asks how long (1–30 minutes), Claude writes the script in the express `meditate` field, the Worker fits the pauses to the time (`src/meditation.js`), and the browser reads it slowly (`public/meditation.js`) with the eyes low and the whole face breathing (pose `meditate`, 8-second breaths), a chime to start and end, and a timer chip. No mic while it runs; a tap anywhere stops it
+  - [ ] Try a 3-minute one on the iPhone: the voice pace, the pauses, the breathing, a tap to stop, and the wake word coming back afterwards
+- [x] ~~The Daily Calm~~ dropped (Dec 7): no public API, licensed content
+- [x] **Daily journal** (built Dec 7, 2026): "Hey Pip, I want to remember some stuff from today" → a question or two → express `journal` saves it (migration `0007`, `src/journal.js`, per person and profile; home sees all, work only work). "What did I write last week?" / "reflect on my year" → express `journal_look` → the browser asks again with `journalRange` and the entries go in the live prompt for that turn. "My journal" page in settings: grouped by month, delete, download as text
+  - [ ] Try it: journal twice in one day (Pip shouldn't repeat), then "what did I write today?", then the journal page
 - [ ] Installable desktop app: web app manifest + icons so Edge/Chrome offer "Install Pip", plus Window Controls Overlay so the face fills the title bar and only the min/close buttons show. Hide the chat box in small windows (talk by holding the face). Until then: `msedge --app=<url> --window-size=420,360`
 
 ## Open decisions
