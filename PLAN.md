@@ -27,6 +27,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Over-the-top compliments | both | prompt | ✅ M6 |
 | Guess the mood | both | prompt | ✅ M6 |
 | Wake word "Hey Pip" (on-device) | both | app | 🚧 M7 |
+| Look through the camera ("what am I holding?") | both | tool + app | ✅ built, needs iPhone test (M8) |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
 | Tic-tac-toe on screen (tap or say a square; Pip's moves checked in the browser, beatable on purpose, takes turns going first, score on the sign) | both | app + tool (`game`) | ✅ M11 |
 | YouTube videos and music (Claude finds the link with web search; Pip peeks over the video) | both, short clips at work | app + tool (`video`, `stop_video`) | ✅ M11 |
@@ -254,10 +255,16 @@ Done when: I can carry the phone between home and work, flip one switch, and get
 Done when: I can say "Hey Pip" across the desk and it reliably answers, without random false wake-ups.
 
 ### M8 — Eyes (camera) and recognising people
-- [ ] "What am I holding?" — send one camera frame with the message, on request only
+**The goal (Matt, Dec 7, 2026):** Pip notices someone and says hello on its own, once a day per person, not every time. Hand the phone to Griffin and Pip greets him by name, unprompted; a coworker stops by the desk and Pip knows them. Someone it doesn't recognise gets asked their name (and, with their OK, remembered).
+
+- [x] "What am I holding?" — one photo on request (built Dec 7, 2026): Claude sets the express `camera` field, or tap the camera button. Front camera, camera-on light, 3-2-1 countdown, one ~640 px JPEG with the next message, camera off. Never stored (`src/camera.js`, `public/camera.js`). Blocked in busy and privacy modes; the wake word is paused while the camera is open
+- [ ] Try it on the iPhone: does the camera open from a voice request, or does it need the "Tap to show me" button? Does Pip's voice still come out of the speaker afterwards, and does the wake word come back?
+- [ ] Next step toward the goal: on-device face detection only (is someone there, roughly where), a few frames a second while the screen is on. No recognition yet, nothing leaves the phone. Lets Pip look at you and notice someone arriving
 - [ ] Always-on local presence: cheap on-device motion and face detection (no Claude calls) to notice someone sitting down, someone walking by, or that I'm back after a while
 - [ ] Gaze follows the detected face instead of the touch point
 - [ ] Face recognition on the device: enrol by saying "this is Matt" (browser face-embedding library); greet by name and pick up where we left off. Expect misses in dim light and at odd angles
+- [ ] Hello once a day per person: remember the last greeting per person (on the device), greet on the first sighting of the day only
+- [ ] Unknown face that stays a few seconds: "Hi! I don't think we've met. What's your name?", then offer to remember them (opt-in; at work, coworkers choose)
 - [ ] Faces never leave the device; enrolment is opt-in only; everyone else is just "a visitor"
 - [ ] One frame to Claude only on request or meaningful events, never continuous video (cost and privacy)
 - [ ] Visible camera-on indicator, and the privacy tap turns it off

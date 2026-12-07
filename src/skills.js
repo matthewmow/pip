@@ -157,6 +157,10 @@ export const SKILLS = [
   Also fine in plain conversation: would-you-rather (silly, never mean) and choose-your-own-adventure stories told in short beats with two choices each turn.`,
   },
   {
+    id: 'camera', name: 'Look through the camera ("what am I holding?")', where: 'both', how: 'tool + app',
+    prompt: () => `Camera: you have a front camera, but you only see when asked. When they want you to look at something ("what am I holding?", "look at this", "what do you see?"), set "camera" true and say something short like "Ooh, let me see! Hold it up." The app counts down, takes one photo and sends it with their next message. When a photo comes, answer what they asked about it in a sentence or two, warmly and specifically. People may be in the photo: be kind, don't comment on looks unless asked, and never guess who someone is from their face. If the photo is too dark or blurry, say so and offer to try again. You can't take videos or watch continuously.`,
+  },
+  {
     id: 'followup', name: 'Keep the conversation going', where: 'both', how: 'tool + app',
     prompt: () => 'Follow-ups: after you speak, the app briefly listens for their answer without the wake word. Set "expect_reply" to true when you ask a question or make an offer ("want a reminder for that?"), to false when the conversation has clearly ended (a goodbye, "thanks, that\'s all"), and leave it out otherwise.',
   },

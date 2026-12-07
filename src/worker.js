@@ -12,6 +12,7 @@ import {
   addReminder, resolveDue, cleanText, checkIn, vapidKeys, saveSubscription, removeSubscription, pushAll, pushDue, pendingForPush,
 } from './reminders.js';
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
+import { cleanImage, withImage } from './camera.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
 import { SKILLS, EYE_COLORS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
@@ -176,6 +177,7 @@ const EXPRESS_TOOL = {
       },
       expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
+      camera: { type: 'boolean', description: 'Optional. True to take one photo with your front camera because they want you to look at something (see the camera skill).' },
       clock: {
         type: 'object', description: 'Optional. Show or hide the floating clock on your screen.',
         properties: { show: { type: 'boolean' }, format: { type: 'string', enum: CLOCK_FORMATS }, seconds: { type: 'boolean' } }, required: ['show'],
@@ -263,6 +265,7 @@ export function parseReply(data) {
   const vid = youtubeId(input.video?.url);
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
+  if (input.camera === true) reply.camera = true;
   if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
   if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
     reply.clock = { show: input.clock.show };
@@ -469,6 +472,7 @@ async function chat(request, env, ctx) {
   try { body = await request.json(); } catch { return json({ error: 'Body must be JSON.' }, 400); }
   const messages = cleanMessages(body?.messages);
   if (!messages.length) return json({ error: 'Send at least one user message.' }, 400);
+  const image = cleanImage(body.image); // one photo with this message only; never stored
 
   const convId = validConversationId(body.conversationId) ? body.conversationId : null;
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
@@ -501,7 +505,7 @@ async function chat(request, env, ctx) {
     tools: search ? [search, express] : [express],
     tool_choice: search ? { type: 'auto' } : { type: 'tool', name: 'express' },
     output_config: { effort: env.EFFORT || 'low' }, // chat replies are short; low effort answers fastest
-    messages,
+    messages: withImage(messages, image),
     ...(stream && { stream: true }),
   });
 
