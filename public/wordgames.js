@@ -250,6 +250,7 @@ export function createWordGames({ face, say = () => {}, sign = () => {}, ask = (
 
   return {
     get active() { return active; },
+    get playing() { return active && !done; }, // a game is on and not finished
     get game() { return cur?.game; },
     start, apply, close,
     // Your message is about to go to Claude: count it.

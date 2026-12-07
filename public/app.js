@@ -8,6 +8,7 @@ import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
 import { createTicTacToe } from './games.js';
 import { createWordGames } from './wordgames.js';
+import { isTestBuild } from './channel.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -55,8 +56,9 @@ function sideInset() {
   sideAt = now;
   return { left: sideNow < .5 ? 0 : sideNow, right: 0 }; // exactly 0 when idle, so portrait is untouched
 }
+const testBuild = isTestBuild(location.hostname);
 const face = createFace($('face'), {
-  bottomInset, sideInset,
+  bottomInset, sideInset, outline: testBuild,
   onChange: name => paintChips(name),
   color: store.get('rf_color'),
 });
@@ -518,7 +520,7 @@ function quickLine(line, act) {
 }
 const ttt = createTicTacToe({
   face,
-  say: (line, act) => quickLine(line, act),
+  say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
   onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
   onEnd: ({ result, score }) => { heldActivity = `playing tic-tac-toe with them (${result}; ${score})`; },
@@ -526,7 +528,7 @@ const ttt = createTicTacToe({
 window.ttt = ttt;
 const wg = createWordGames({
   face,
-  say: (line, act) => quickLine(line, act),
+  say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
   ask: text => send(text),
   onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
@@ -679,6 +681,10 @@ function wakeWanted() {
 const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 900, FOLLOW_GIVE_UP_MS = 4000;
 const FOLLOW_WINDOW = { expect: 9000, plain: 5000 }; // includes the second the mic takes to open
 let followUp = null, followChain = 0, followInfo = null, lastViaVoice = false;
+// A game is a back-and-forth by design (20 questions, mad libs, hangman words), so it isn't held to the
+// FOLLOW_MAX limit, and the lines the games speak themselves keep the window going too.
+const gamePlaying = () => wg.playing || ttt.active;
+function armForGame() { if (lastViaVoice && gamePlaying() && followUpOn() && wakeOn) followUp = { expect: true, at: Date.now() }; }
 const followUpOn = () => (store.get('rf_followup') || (profile() === 'work' ? 'off' : 'on')) !== 'off';
 window.followInfo = () => ({ ...followInfo, pending: followUp, chain: followChain });
 let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
@@ -696,7 +702,7 @@ setInterval(() => {
     // Wait a beat before taking the mic back. Between two sentences, or while a search runs, Pip
     // can look idle for a moment, and reopening the mic for that costs a permission prompt on iOS.
     freeSince ||= Date.now();
-    if (followUp && followChain < FOLLOW_MAX && Date.now() - freeSince > FOLLOW_SETTLE_MS && document.activeElement !== $('msg') && !$('msg').value) {
+    if (followUp && (followChain < FOLLOW_MAX || gamePlaying()) && Date.now() - freeSince > FOLLOW_SETTLE_MS && document.activeElement !== $('msg') && !$('msg').value) {
       const f = followUp; followUp = null; followChain++;
       startListening({ auto: true, follow: f });
       return;
