@@ -52,7 +52,7 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 
 **Hosted voice and routing**
 - [ ] First reply after opening the app is audible, on the speaker (not the earpiece), with the silent switch on
-- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip Pip"
+- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip Pip" (wake word ✅ Dec 7, after fixing the follow-up window cutting replies off)
 - [ ] Long reply (ask for a story): no gaps between sentences, mouth moves with the words
 - [ ] Turn on airplane mode mid-reply: Pip finishes with the phone's own voice instead of hanging (TTS timeout, 10 s)
 - [ ] Leave Pip alone 10+ minutes, then talk: the first reply still plays (audio resume after idle)
@@ -66,7 +66,7 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 - [ ] A loud clap: a startle, but no wake
 
 **Follow-ups**
-- [ ] Ask a question by voice; answer Pip's question back without the wake word
+- [x] Ask a question by voice; answer Pip's question back without the wake word (window shortened to 7 s / 4 s)
 - [ ] Say "thanks, bye": no follow-up window opens
 - [ ] Say nothing after a reply: the window closes quietly, and the wake word works afterwards
 - [ ] 20 questions entirely by voice, start to finish

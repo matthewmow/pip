@@ -694,7 +694,7 @@ function wakeWanted() {
 // "Hey Pip Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
 // room from keeping Pip talking to itself forever.
 const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 900, FOLLOW_GIVE_UP_MS = 4000;
-const FOLLOW_WINDOW = { expect: 9000, plain: 5000 }; // includes the second the mic takes to open
+const FOLLOW_WINDOW = { expect: 7000, plain: 4000 }; // includes the second the mic takes to open (9 s / 5 s felt long on the phone)
 // After "Hey Pip Pip": give up if nothing is said, and never hold the mic longer than this (Safari
 // doesn't always end recognition by itself, and a stuck mic leaves the wake word deaf).
 const AUTO_SILENT_MS = 8000, AUTO_MAX_MS = 30000;
