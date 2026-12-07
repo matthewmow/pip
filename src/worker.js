@@ -174,6 +174,7 @@ const EXPRESS_TOOL = {
         type: 'object', description: 'Optional. Play a YouTube video on your screen: its youtube.com or youtu.be link from a web search, and a short title.',
         properties: { url: { type: 'string' }, title: { type: 'string' } }, required: ['url'],
       },
+      expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
       clock: {
         type: 'object', description: 'Optional. Show or hide the floating clock on your screen.',
@@ -262,6 +263,7 @@ export function parseReply(data) {
   const vid = youtubeId(input.video?.url);
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
+  if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
   if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
     reply.clock = { show: input.clock.show };
     if (CLOCK_FORMATS.includes(input.clock.format)) reply.clock.format = input.clock.format;
