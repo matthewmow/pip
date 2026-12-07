@@ -73,6 +73,16 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 - [ ] 20 questions entirely by voice, start to finish
 - [ ] Typing a message never opens a follow-up window
 
+**Senses (built, never vetted)** — iPhone Safari gives web pages motion only: no battery level and no light sensor, so plugged, unplugged, low, critical, full, dark and light can't fire there (they work on Chrome for Android or a laptop). Tap once after opening so iOS can ask for motion access, and make sure Pip isn't busy, private, in a game or a video, or mid-reply (it ignores the senses then)
+- [ ] iOS motion prompt appears on a tap (not on the same tap as the mic prompt), and the setting `rf_senses` is on
+- [ ] Pick Pip up after it has sat still: a jolt, a happy face and a sign; while asleep (daytime): "Hey! I was napping!"
+- [ ] Put it down after holding it 3+ seconds: usually a nod and a sign
+- [ ] Shake it: a shake and a sign; shake again within 25 seconds: grumpy, "OKAY. STOP."
+- [ ] Tilt it left and right while it sits flat-ish: the eyes slide downhill
+- [ ] Nothing fires while you walk around holding it normally, or while it rides in a pocket (false alarms)
+- [ ] Nothing fires during a chat, a game, a video, busy mode or privacy mode
+- [ ] On a laptop or Android phone only: plug in / unplug the charger, cover the light sensor
+
 **Everything else that holds the mic or the speaker**
 - [ ] A reminder rings while the wake word is on, and listening resumes afterwards
 - [ ] During a video: "Hey Pip, stop the video" works, the video's own sound doesn't wake Pip, and no follow-up windows open
@@ -355,6 +365,98 @@ Done when: I say "tell Griffin dinner's ready" and his Pip says "Message from Da
 - [x] Answers questions like an assistant, not just chat (prompt)
 - [x] Web search for live info (weather, scores, odds, news) via Anthropic's server-side tool; location from Cloudflare; Pip says "let me check" while it searches
 - [ ] Searches take ~5–7 s with Haiku. If that drags, try a dedicated weather API tool (fast, free) or Sonnet for search-heavy questions
+
+## Trigger wishlist (from Matt, Dec 7, 2026)
+Things that could set Pip off, sorted against what exists. Status: ✅ built (needs testing) · ◐ partly there (the reaction or the sensing exists, not both) · ⏳ already in a milestone · 🆕 new. "iPhone" notes what Safari allows a web page there.
+
+**Phone**
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N1 | Laid face-down | Eyes close and it sleeps; "Hello? It's dark!" when flipped back | 🆕 | Easy from the motion sensor (which way gravity points). The existing dark/light version can't run on an iPhone (no light sensor) |
+| N2 | Rotated portrait ↔ landscape | Eyes spin: "Whoa, the world turned!" | 🆕 | Easy (orientation change event) |
+| N3 | A small bump on the desk | Startles, peeks around: "Who's there?" | 🆕 | One sharp jolt while resting; shake needs four. Must not fire when you set the phone down |
+| N4 | Slow rocking | Eyes droop, sways to sleep | 🆕 | Slow regular tilt back and forth |
+| N5 | Dropped (free-fall, impact) | "AAAH!" then sheepish | 🆕 | Free-fall is easy to spot. Test by dropping it onto a bed |
+| N6 | Carried for 30+ seconds | Looks around: "Where are we going?" | ◐ | Pickup and held time exist; the 30-second reaction is new |
+| N7 | Plugged in after 9pm | Bedtime: nightcap, sleepy eyes | ◐ | Nightcap after 9pm exists; iPhone can't tell Pip it's plugged in |
+| N8 | Wi-Fi drops | Confused, sign "Lost my brain…" | 🆕 | Easy (browser online/offline events) |
+| N9 | Wi-Fi returns | Relieved: "I'm back!" | 🆕 | Easy, same events |
+| N10 | Screen back after an hour+ away | "Oh, you're back!" and a wave | ◐ | Morning hello covers the first open of the day; the hour-away version is new (and M8's "back" will do it by sight) |
+
+**Time**
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N11 | Top of the hour | Soft chime, glances at the clock if showing | 🆕 | Chime sound exists. Off in quiet hours, busy and privacy modes |
+| N12 | Noon | Lunch thought bubble with a pizza | ◐ | The pizza bubble exists (daydreams); the noon trigger is new |
+| N13 | 5pm on a weekday | "Quitting time!" and a celebration | ◐ | Celebrate exists; trigger new. Work profile only? |
+| N14 | Friday afternoon | Party hat and a little dance | ◐ | Party hat + dance exist (celebrate); trigger new |
+| N15 | Monday morning | Groans, reaches for the coffee mug | ◐ | Morning coffee mug exists; the Monday groan is new |
+| N16 | Midnight | Yawns: "Tomorrow already?" | ◐ | Yawn exists; Pip is usually asleep then (quiet hours) |
+| N17 | Sunset | Eyes warm toward amber for the evening | 🆕 | Weather data has sunset; tint the eye color gently |
+| N18 | Still up after 11pm | "Late night?" gentle nudge | ◐ | A grumpy poke after midnight exists; a kind nudge on first touch after 11 is new |
+| N19 | A birthday it knows | Party hat, chiptune, sign | ⏳ | "Party hat on special days" in M5. Birthdays come from memory |
+| N20 | Christmas season | Santa hat | ⏳ | "Seasonal and holiday costumes" in M11; needs a new prop |
+| N21 | Halloween | Pumpkin, spooky glow | ⏳ | Same; new prop |
+| N22 | New Year's Eve | Countdown on the sign, confetti at midnight | ⏳ | Same; confetti is a new effect |
+| N23 | Thanksgiving | Turkey bubble, thankful heart eyes | ⏳ | Heart eyes exist (`love`); turkey bubble picture new |
+| N24 | Valentine's Day | Heart eyes | ⏳ | Heart eyes exist; just the date trigger |
+
+**Weather** (Open-Meteo data is already fetched every 30 minutes)
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N25 | Thunderstorm | Flinches at lightning flashes, rumble sound | ◐ | Storm → umbrella exists; flashes and rumble are new |
+| N26 | Over 95°F | Sweat drop, fanning, sunglasses | ◐ | Sunglasses on clear days exist; heat version new |
+| N27 | A sudden big temperature drop | Shivers, scarf | ◐ | Cold → scarf and shivers exist; "sudden drop" needs the last reading kept |
+| N28 | First snow of the season | Wide-eyed delight | ◐ | Snow → scarf exists; "first of the season" needs a remembered date |
+| N29 | Windy | Eyes sway side to side | 🆕 | Wind speed is in the same data |
+| N30 | A favorite team plays | Team color; cheers or groans at scores | 🆕 | Bigger: team from memory, schedule and scores by web search, periodic checks cost Claude calls |
+
+**Sound** (needs the always-on mic from the wake word; one mic stream, see the iOS rules)
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N31 | Music nearby | Bobs to the beat | ⏳ | "Beat detection" in M5 and M7 |
+| N32 | Clapping | Takes a bow | ◐ | A loud bang already startles it; tell a clap pattern from a bang |
+| N33 | A whistle | Whistles back | 🆕 | A pure tone is easy to spot from the mic stream |
+| N34 | Laughter | Laughs along | 🆕 | Needs an on-device sound classifier (one small model covers N34–N36 and N38) |
+| N35 | A sneeze | "Bless you!" | 🆕 | Classifier |
+| N36 | A cough | "You okay?" | 🆕 | Classifier |
+| N37 | Shouting | Winces | ◐ | Loudness exists (startle); "loud for a while" is new |
+| N38 | Someone sings | Hums and sways | 🆕 | Classifier |
+| N39 | Knocking | Looks toward it: "Come in?" | 🆕 | Knock pattern from the mic stream; may mix up with clapping |
+| N40 | Whispering | Whispers back and dims | 🆕 | Hard to detect reliably; low priority |
+
+**Talk** (mostly Claude's judgment, steered by the prompt; the face pieces mostly exist)
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N41 | "Thank you" | Blushes; eyes shrink and bounce | ◐ | Claude picks a happy face today; a "shy" blush look is new |
+| N42 | "Good night" | Dims, nightcap, falls asleep | ◐ | Nightcap and sleep exist; needs a "go to sleep" act Claude can call |
+| N43 | Frustration or swearing | Calm eyes, offers a breathing break | 🆕 | Prompt guidance; a breathing animation would be new |
+| N44 | You tell a joke | Rim-shot, then an eyeroll or a laugh | ◐ | Eyeroll act exists; rim-shot sound new |
+| N45 | "How am I doing?" | Sums up today from memory and reminders | ✅ | Works as a normal chat: memory and reminders are in the prompt |
+| N46 | You mention a birthday or deadline | Remembers it, brings it up in time | ◐ | Remembering works; bringing it up on its own needs Claude to also set a reminder (prompt nudge) |
+| N47 | You sound stressed or sad | Soft eyes, no jokes, listens first | ◐ | Prompt guidance; check how Pip handles it now |
+| N48 | A focus session ends | Celebrates and suggests a break | ✅ | "Break time! Nice focus session." |
+| N49 | You compliment Pip | Shy: one eye shrinks, looks away | ◐ | Same "shy" look as N41 |
+| N50 | You tease Pip | Playfully grumpy | ◐ | Grumpy face exists; Claude decides |
+| N51 | Back after days away | "I missed you" and a recap | ◐ | Memory has past chats; the "days away" trigger is new |
+| N52 | "Shh" or "quiet" | Mouth closes, dims for 10 minutes | ◐ | Busy mode exists as a button; let Claude turn it on for 10 minutes |
+| N53 | "Do a trick" | Picks one it hasn't done today | ◐ | Acts exist; "not today yet" tracking is new |
+| N54 | A long chat (10+ turns) | Gets cozy: "Tea break?" | 🆕 | Easy: turn count in the live prompt |
+
+**Play**
+| # | Trigger | What Pip does | Status | Notes |
+|---|---|---|---|---|
+| N55 | A fly buzzes by | Tap it to swat it; tally on the sign | ◐ | The fly exists (Pip swats it itself); tapping it and the tally are new |
+| N56 | "Play Simon" | Color-sequence memory game | 🆕 | A new on-screen game like tic-tac-toe |
+| N57 | "Play hangman" | Word-guess game on screen | ✅ | Built (word games) |
+| N58 | "Reaction test" | Tap when the eyes change color | 🆕 | Small on-screen game |
+| N59 | "Flip a coin" / "roll the dice" | Animated result | ◐ | Claude can answer; an animation is new |
+| N60 | Shake after asking a question | Magic 8-ball answer | ◐ | Shake detection exists; the 8-ball mode is new |
+| N61 | "Help me sleep" | Counts sheep and dims | 🆕 | New behaviour; pairs with quiet hours |
+| N62 | You play every day | Streak trophy on the sign | 🆕 | A per-device play streak |
+
+**Quick wins** (small, no new sensing): N2, N8, N9, N11, N12–N16, N24, N29, N41/N49, N52, N54, N59.
+**Bigger projects:** holidays and costumes (N19–N23, new props), a sound classifier (N34–N36, N38), Simon and the reaction test (N56, N58), a favorite team (N30).
 
 ## Wishlist
 - [ ] Installable desktop app: web app manifest + icons so Edge/Chrome offer "Install Pip", plus Window Controls Overlay so the face fills the title bar and only the min/close buttons show. Hide the chat box in small windows (talk by holding the face). Until then: `msedge --app=<url> --window-size=420,360`
