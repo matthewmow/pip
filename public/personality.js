@@ -145,6 +145,22 @@ export function createLife(face, { isBusy = () => false, speed = 1, onActivity =
       async run(f, w) { f.pose('eyeroll'); f.look(-.6, -.6, 500); await w(300); f.look(0, -.9, 500); await w(300); f.look(.6, -.6, 500); await w(400); f.pose(null); },
     },
     nod: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.fx('nod'); await w(900); } },
+    // Thanked or complimented: one eye shrinks, a glance away, a little bounce.
+    shy: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.pose('shy'); f.setBase('happy'); await w(500); f.fx('hiccup'); await w(1500); f.pose(null); await w(300); } },
+    // Moments (moments.js) and phone events: never picked at random (weight 0), app.js runs them.
+    spin: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.fx('spin'); f.play([{ name: 'surprised', dur: 1.2 }, { name: 'happy', dur: 1 }]); await w(2200); } },
+    lunch: { levels: [], weight: 0, cooldown: 0, activity: 'thinking about pizza for lunch', async run(f, w) { f.think('pizza'); f.look(.4, -.6, 1500); f.setBase('happy'); await w(4500); f.think(null); await w(300); } },
+    quitting: { levels: [], weight: 0, cooldown: 0, activity: 'celebrating quitting time', async run(f, w) { f.pose('dance'); f.setBase('happy'); await w(3200); f.pose(null); await w(300); } },
+    friday: { levels: [], weight: 0, cooldown: 0, activity: 'doing a Friday afternoon dance', async run(f, w) { f.prop('partyhat'); f.pose('dance'); f.setBase('happy'); await w(5000); f.pose(null); await w(300); } },
+    monday: {
+      levels: [], weight: 0, cooldown: 0, activity: 'groaning about Monday over a coffee',
+      async run(f, w) { f.pose('yawn'); f.setBase('grumpy'); await w(1600); f.prop('mug'); f.pose('cozy'); await w(2500); f.setBase('happy'); await w(1200); f.pose(null); },
+    },
+    midnight: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.pose('yawn'); await w(1800); f.pose('cozy'); await w(900); f.pose(null); } },
+    valentine: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.setBase('love'); f.think('heart'); await w(4500); f.think(null); await w(300); } },
+    windy: { levels: [], weight: 0, cooldown: 0, async run(f, w) { for (let i = 0; i < 4; i++) { f.look(-.8, 0, 450); await w(500); f.look(.8, 0, 450); await w(500); } f.look(0, 0, 400); await w(400); } },
+    flip: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.look(0, -.6, 900); f.fx('flip'); await w(1100); f.look(0, 0, 300); } }, // coin toss
+    roll: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.fx('shake'); await w(500); f.fx('jolt'); await w(700); } },        // dice
     shake: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.fx('shake'); await w(900); } },
     shrug: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.pose('shrug'); await w(1200); f.pose(null); } },
     wave: {

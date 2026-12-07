@@ -10,6 +10,7 @@ import { createTicTacToe } from './games.js';
 import { createWordGames } from './wordgames.js';
 import { isTestBuild, buildLabel } from './channel.js';
 import { cameraSupported, openCamera, snap, closeCamera } from './camera.js';
+import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -409,6 +410,7 @@ async function send(text, { image = null } = {}) {
   busy = true; $('sendBtn').disabled = true;
   clearTimeout(idleTimer);
   const convId = currentConversation();
+  convTurns[convId] = (convTurns[convId] || 0) + 1; // for the long-chat "tea break?" nudge
   history.push({ role: 'user', content: text.trim() });
   history = history.slice(-MAX_TURNS);
   face.set('thinking');
@@ -434,7 +436,7 @@ async function send(text, { image = null } = {}) {
       method: 'POST',
       headers: authHeaders(),
       body: JSON.stringify({
-        stream: true, messages: history, image: image || undefined, personality: persona()?.id, conversationId: convId, timezone,
+        stream: true, messages: history, image: image || undefined, turns: convTurns[convId], personality: persona()?.id, conversationId: convId, timezone,
         activity, clock: face.clockOn || undefined, wordgame: wg.state(), onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
@@ -480,6 +482,8 @@ async function send(text, { image = null } = {}) {
     // Listen for their answer, if they were talking to me and the conversation isn't over.
     if (lastViaVoice && reply.expectReply !== false && followUpOn() && wakeOn) followUp = { expect: reply.expectReply === true, at: Date.now() };
     if (reply.camera && cameraSupported() && !priv && !dnd) { cameraOn = true; followUp = null; afterTalking(() => { if (cameraOn) lookWithCamera(); }); } // Pip asked to see (unless cancelled meanwhile)
+    if (reply.quietMinutes) afterTalking(() => quietFor(reply.quietMinutes)); // "shh": busy mode that ends by itself
+    if (reply.toss) showToss(reply.toss, reply.tossResult);
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
     if (reply.sign) holdSign(reply.sign);
@@ -507,6 +511,70 @@ async function send(text, { image = null } = {}) {
     settleLater();
     setTimeout(maybeRing, 1500); // a reminder that came due mid-reply rings once Pip is done talking
   }
+}
+
+// ---------- moments: the time, the weather, the screen turning, Wi-Fi (no Claude calls) ----------
+// moments.js says what's due (top of the hour, lunch, quitting time, Friday, Monday, midnight,
+// Valentine's, a windy day); Pip plays it only when free and awake, at most one per check.
+const convTurns = {};
+const freeForMoment = () => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn &&
+  !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && !life.asleep;
+let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); } catch { return {}; } })();
+function checkMoments() {
+  if (!freeForMoment()) return;
+  const now = new Date(), id = dueMoments(now, fired, { weather: wx })[0];
+  if (!id) return;
+  fired = markFired(fired, id, now);
+  store.set('rf_moments', JSON.stringify(fired));
+  const m = MOMENTS[id];
+  if (m.sound) sfx.play(m.sound);
+  if (id === 'chime') { if (face.clockOn) face.look(0, -.8, 1200); return; } // just the chime, and a glance at the clock
+  life.perform(id);
+  if (m.sign) holdSign(m.sign, 4000);
+}
+setTimeout(() => setInterval(checkMoments, 20000), 15000); // not in the first seconds after opening
+
+// The screen turned between portrait and landscape: the eyes spin.
+let lastSpin = 0;
+matchMedia('(orientation: landscape)').addEventListener('change', () => {
+  if (!freeForMoment() || Date.now() - lastSpin < 20000) return;
+  lastSpin = Date.now();
+  life.perform('spin');
+  holdSign('Whoa, the world turned!', 2500);
+});
+
+// Wi-Fi gone and back: Pip's brain lives in the cloud, so it notices.
+let offlineSince = 0;
+addEventListener('offline', () => {
+  offlineSince = Date.now();
+  if (priv || dnd) return;
+  face.play([{ name: 'curious', dur: 3 }]);
+  holdSign('Lost my brain…', 600000); // stays up until the connection comes back
+});
+addEventListener('online', () => {
+  const was = offlineSince; offlineSince = 0;
+  if (!was) return;
+  holdSign(null, 0);
+  if (priv || dnd || Date.now() - was < 3000) return;
+  face.play([{ name: 'surprised', dur: .4 }, { name: 'happy', dur: 2 }]);
+  holdSign("I'm back!", 2500);
+});
+
+// "Shh": busy mode for a while, then back on its own (survives a reload through rf_quiet_until).
+function quietFor(minutes) {
+  setBusy(true);
+  store.set('rf_quiet_until', String(Date.now() + minutes * 60000));
+  showCaption(`Shh. Quiet for ${minutes} minute${minutes === 1 ? '' : 's'}.`);
+}
+setInterval(() => {
+  const until = Number(store.get('rf_quiet_until')) || 0;
+  if (until && Date.now() > until && dnd) setBusy(false);
+}, 20000);
+
+// A coin flip or a die roll Claude announced: animate it, then hold up the result.
+function showToss(kind, result) {
+  life.perform(kind === 'coin' ? 'flip' : 'roll');
+  if (result != null) setTimeout(() => holdSign(kind === 'coin' ? `🪙 ${String(result)[0].toUpperCase()}${String(result).slice(1)}!` : `🎲 ${result}`, 4000), 1100);
 }
 
 // ---------- camera: "what am I holding?" (first step of M8) ----------
@@ -699,6 +767,7 @@ async function setProfile(p) {
 
 function setBusy(on) {
   dnd = !!on;
+  if (!dnd) store.set('rf_quiet_until', ''); // turning busy off by hand ends a timed "shh" too
   store.set('rf_busy', dnd ? 'on' : '');
   if (dnd) { hush(); stopListening(); endCamera(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
   else { face.prop('headphones', focusing); if (!priv) { life.interact(); face.set('happy'); showCaption('Headphones off. I\'m all ears!'); } }

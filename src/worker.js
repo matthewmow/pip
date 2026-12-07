@@ -23,7 +23,7 @@ import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 // ("listening" is left out: the app sets it itself while the mic is open.)
 export const EMOTIONS = ['neutral', 'happy', 'curious', 'thinking', 'surprised', 'sleepy', 'sad', 'grumpy', 'love'];
 // Little performances Claude can add to a reply. Keep in sync with the behaviours marked act in public/personality.js.
-export const ACTS = ['dance', 'hiccup', 'sneeze', 'wink', 'eyeroll', 'nod', 'shake', 'shrug', 'wave', 'celebrate', 'peekaboo'];
+export const ACTS = ['dance', 'hiccup', 'sneeze', 'wink', 'eyeroll', 'nod', 'shy', 'shake', 'shrug', 'wave', 'celebrate', 'peekaboo'];
 
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
@@ -86,6 +86,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'â€
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
   reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false, wordgame = null,
+  coin = 'heads', die = 4, turns = 0,
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -133,7 +134,9 @@ ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
 
 Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
-If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.`;
+If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.
+If they ask you to flip a coin, it lands ${coin}; if they ask you to roll a die, it shows ${die}. Say the result and set "toss".${LONG_CHAT.includes(turns) ? `
+You two have been chatting for a while (${turns} messages from them). If it fits, suggest a cozy break, like a tea break, once. Don't if they're in the middle of something.` : ''}`;
   return { stable, live };
 }
 
@@ -177,6 +180,8 @@ const EXPRESS_TOOL = {
       },
       expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
+      quiet_minutes: { type: 'integer', description: 'Optional. They asked you to hush ("shh", "be quiet"): go quiet for this many minutes (10 unless they say). Busy mode turns off by itself after.' },
+      toss: { type: 'string', enum: ['coin', 'dice'], description: 'Optional. You flipped a coin or rolled a die (use the result given at the end of your instructions); the app animates it.' },
       camera: { type: 'boolean', description: 'Optional. True to take one photo with your front camera because they want you to look at something (see the camera skill).' },
       clock: {
         type: 'object', description: 'Optional. Show or hide the floating clock on your screen.',
@@ -202,6 +207,13 @@ const EXPRESS_TOOL = {
     required: ['emotion', 'say'],
   },
 };
+
+// The long-chat nudge ("tea break?") comes up at these counts of their messages in one conversation.
+const LONG_CHAT = [10, 30];
+export function randomToss() {
+  const [a, b] = crypto.getRandomValues(new Uint32Array(2));
+  return [a % 2 ? 'heads' : 'tails', (b % 6) + 1];
+}
 
 const json = (data, status = 200) =>
   new Response(JSON.stringify(data), { status, headers: { 'content-type': 'application/json; charset=utf-8' } });
@@ -266,6 +278,8 @@ export function parseReply(data) {
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
   if (input.camera === true) reply.camera = true;
+  if (Number.isFinite(input.quiet_minutes) && input.quiet_minutes > 0) reply.quietMinutes = Math.min(120, Math.max(1, Math.round(input.quiet_minutes)));
+  if (input.toss === 'coin' || input.toss === 'dice') reply.toss = input.toss;
   if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
   if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
     reply.clock = { show: input.clock.show };
@@ -488,6 +502,7 @@ async function chat(request, env, ctx) {
   const weather = await weatherP;
 
   const stream = body.stream === true;
+  const [coin, die] = randomToss(); // decided here, so Claude can't fudge it and the app can show the same result
   const model = chooseModel(env, body.brain, who.owner);
   const search = webSearchTool(env, request.cf, tz, model);
   const cf = request.cf || {};
@@ -495,6 +510,7 @@ async function chat(request, env, ctx) {
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
     memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
+    coin, die, turns: Number.isInteger(body.turns) ? body.turns : 0,
   });
   const res = await claudeFetch(env, {
     model,
@@ -524,6 +540,7 @@ async function chat(request, env, ctx) {
   // make sure a video Claude picked actually exists and can be embedded.
   const setReminders = async reply => {
     const extra = {};
+    if (reply.toss) extra.tossResult = reply.toss === 'coin' ? coin : die;
     if (reply.video) {
       const ok = await checkYoutube(reply.video);
       if (ok) extra.video = ok; else { extra.video = null; extra.videoMissing = true; }

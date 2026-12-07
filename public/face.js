@@ -42,6 +42,7 @@ const POSES = {
   eyeroll: { lidL: .38, lidR: .38 },
   shrug: { tilt: .1, scaleL: 1.08, scaleR: .94, lidR: .12 },
   cozy: { bot: .35, lidL: .2, lidR: .2 },
+  shy: { scaleL: .8, scaleR: .94, lidL: .3, lidR: .24, bot: .45, gaze: [-.55, .4] }, // thanked or complimented
   doze: { lidL: .78, lidR: .78, gaze: [0, .35], yOff: 14, dim: .6, slow: 1 },
   asleep: { lidL: .93, lidR: .93, gaze: [0, .3], yOff: 16, dim: .5, slow: 1, mark: 'z' },
 };
@@ -296,6 +297,8 @@ export function createFace(canvas, opts = {}) {
       if (f.name === 'shake') o.x += Math.sin(p * Math.PI * 6) * 26 * decay;
       if (f.name === 'jolt') { o.y -= Math.sin(p * Math.PI) * 34; o.squash *= 1 + Math.sin(p * Math.PI) * .1; }
       if (f.name === 'shiver') o.x += Math.sin(p * 90) * 4;
+      if (f.name === 'spin') o.rot += (1 - Math.cos(p * Math.PI)) * Math.PI; // one full turn, eased: the world turned
+      if (f.name === 'flip') o.squash *= Math.max(.06, Math.abs(Math.cos(p * Math.PI * 4))); // a coin flipping
     }
     return o;
   }
@@ -662,7 +665,7 @@ export function createFace(canvas, opts = {}) {
     think: icon => { bubble.icon = ICONS.includes(icon) ? icon : null; }, // thought bubble; null hides
     fly: on => { if (on && !fly.on) fly.t0 = performance.now(); fly.on = !!on; },
     gum: () => { gum = { t0: performance.now() }; return 2600; },
-    fx: (name, ms) => { fxList.push({ name, t0: performance.now(), dur: ms || { hiccup: 260, sneeze: 900, nod: 900, shake: 900, jolt: 380, shiver: 1500 }[name] || 600 }); },
+    fx: (name, ms) => { fxList.push({ name, t0: performance.now(), dur: ms || { hiccup: 260, sneeze: 900, nod: 900, shake: 900, jolt: 380, shiver: 1500, spin: 1200, flip: 1000 }[name] || 600 }); },
     wink: () => { winkT = performance.now(); },
     holdBlink: on => { holdBlink = !!on; },
     mouthOpen: v => { mouthHold = v === null || v === undefined ? null : Math.max(0, Math.min(1, v)); },
