@@ -27,7 +27,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Over-the-top compliments | both | prompt | ✅ M6 |
 | Guess the mood | both | prompt | ✅ M6 |
 | Wake word "Hey Pip" (on-device) | both | app | 🚧 M7 |
-| Look through the camera ("what am I holding?") | both | tool + app | ✅ built, needs iPhone test (M8) |
+| Look through the camera ("what am I holding?") | both | tool + app | ✅ live, tried on iPhone (M8) |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
 | Tic-tac-toe on screen (tap or say a square; Pip's moves checked in the browser, beatable on purpose, takes turns going first, score on the sign) | both | app + tool (`game`) | ✅ M11 |
 | YouTube videos and music (Claude finds the link with web search; Pip peeks over the video) | both, short clips at work | app + tool (`video`, `stop_video`) | ✅ M11 |
@@ -53,7 +53,7 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 
 **Hosted voice and routing**
 - [ ] First reply after opening the app is audible, on the speaker (not the earpiece), with the silent switch on
-- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip" (wake word ✅ Dec 7, after fixing the follow-up window cutting replies off)
+- [x] Reply right after hold-to-talk is audible; same after "Hey Pip" (both ✅ Dec 7, after fixing the follow-up window cutting replies off)
 - [ ] Long reply (ask for a story): no gaps between sentences, mouth moves with the words
 - [ ] Turn on airplane mode mid-reply: Pip finishes with the phone's own voice instead of hanging (TTS timeout, 10 s)
 - [ ] Leave Pip alone 10+ minutes, then talk: the first reply still plays (audio resume after idle)
@@ -258,7 +258,8 @@ Done when: I can say "Hey Pip" across the desk and it reliably answers, without 
 **The goal (Matt, Dec 7, 2026):** Pip notices someone and says hello on its own, once a day per person, not every time. Hand the phone to Griffin and Pip greets him by name, unprompted; a coworker stops by the desk and Pip knows them. Someone it doesn't recognise gets asked their name (and, with their OK, remembered).
 
 - [x] "What am I holding?" — one photo on request (built Dec 7, 2026): Claude sets the express `camera` field, or tap the camera button. Front camera, camera-on light, 3-2-1 countdown, one ~640 px JPEG with the next message, camera off. Never stored (`src/camera.js`, `public/camera.js`). Blocked in busy and privacy modes; the wake word is paused while the camera is open
-- [ ] Try it on the iPhone: does the camera open from a voice request, or does it need the "Tap to show me" button? Does Pip's voice still come out of the speaker afterwards, and does the wake word come back?
+- [x] Tried on the iPhone (Dec 7): hold-to-talk "what am I holding?" → the camera opened by itself after Pip's reply (no "Tap to show me" needed), countdown fine, key fob identified correctly, spoken answer and follow-up worked
+- [ ] Still to try: asking with "Hey Pip" (no touch at all) and the camera button; something with writing on it
 - [ ] Next step toward the goal: on-device face detection only (is someone there, roughly where), a few frames a second while the screen is on. No recognition yet, nothing leaves the phone. Lets Pip look at you and notice someone arriving
 - [ ] Always-on local presence: cheap on-device motion and face detection (no Claude calls) to notice someone sitting down, someone walking by, or that I'm back after a while
 - [ ] Gaze follows the detected face instead of the touch point
