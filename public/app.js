@@ -662,7 +662,7 @@ function restyle({ color, personality }) {
   if (synced) saveSyncedSettings();
 }
 
-// ---------- wake word: "Hey Pip Pip" ----------
+// ---------- wake word: "Hey Pip" ----------
 // Heard on this device (wake.js); nothing is sent anywhere until the phrase is spoken. Off by
 // default and per device. Paused while Pip listens or talks, and in busy or privacy mode.
 const wakeBtn = $('wakeBtn');
@@ -681,8 +681,8 @@ function paintWake() {
   wakeBtn.classList.toggle('loading', wake.state === 'loading');
   // On but not hearing anything yet: dimmed, so "waiting for a tap" doesn't look like "listening".
   wakeBtn.classList.toggle('armed', wakeOn && (wake.state === 'armed' || wake.state === 'error'));
-  wakeBtn.title = !wakeOn ? 'Listen for “Hey Pip Pip” (off)'
-    : { listening: 'Listening for “Hey Pip Pip”', loading: 'Getting my ears ready…', armed: 'Tap me once and I\'ll start listening', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
+  wakeBtn.title = !wakeOn ? 'Listen for “Hey Pip” (off)'
+    : { listening: 'Listening for “Hey Pip”', loading: 'Getting my ears ready…', armed: 'Tap me once and I\'ll start listening', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
 }
 
 function wakeWanted() {
@@ -691,14 +691,14 @@ function wakeWanted() {
 }
 // Keep the listener in step with what Pip is doing.
 // Follow-ups: after Pip answers, listen briefly for what you say next, so a conversation doesn't need
-// "Hey Pip Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
+// "Hey Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
 // room from keeping Pip talking to itself forever.
 // The settle used to be 900 ms to ride out gaps between sentences; talking() covers those now, and in
 // games (mad libs) people answer the instant Pip stops, so the mic should be opening by then.
 const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 300, FOLLOW_GIVE_UP_MS = 4000;
 const RECONCILE_MS = 100; // cheap checks; a slow tick added up to 0.4 s before a follow-up could start
 const FOLLOW_WINDOW = { expect: 7000, plain: 4000 }; // includes the second the mic takes to open (9 s / 5 s felt long on the phone)
-// After "Hey Pip Pip": give up if nothing is said, and never hold the mic longer than this (Safari
+// After "Hey Pip": give up if nothing is said, and never hold the mic longer than this (Safari
 // doesn't always end recognition by itself, and a stuck mic leaves the wake word deaf).
 const AUTO_SILENT_MS = 8000, AUTO_MAX_MS = 30000;
 let followUp = null, followChain = 0, followInfo = null, lastViaVoice = false;
@@ -789,13 +789,13 @@ async function setWake(on, { quiet = false } = {}) {
     await wake.start();
     if (!wakeWanted()) wake.pause();
     holdScreen(true);
-    if (!quiet) showCaption('Say “Hey Pip Pip” anytime. I listen right here on this device.');
+    if (!quiet) showCaption('Say “Hey Pip” anytime. I listen right here on this device.');
   } catch (err) {
     // Permission refused means off. Anything else (a slow model load, the mic still busy) may well
     // work on the next tap, so keep the setting and wait for one instead of quietly turning it off.
     if (err?.name === 'NotAllowedError') { wakeOn = false; store.set('rf_wake', ''); } else wake.arm();
     paintWake();
-    showCaption(err?.name === 'NotAllowedError' ? 'I need microphone permission to hear “Hey Pip Pip”.' : 'I couldn\'t start listening for my name on this device.', true);
+    showCaption(err?.name === 'NotAllowedError' ? 'I need microphone permission to hear “Hey Pip”.' : 'I couldn\'t start listening for my name on this device.', true);
   }
 }
 wakeBtn.onclick = () => { voice.unlock(); setWake(!wakeOn); };
@@ -832,7 +832,7 @@ function startListening({ auto = false, follow = null } = {}) {
     mic = null;
     micBtn.classList.remove('on');
     voice.audioMode('play');
-    voice.unlock(); // no gesture after "Hey Pip Pip", so at least wake the audio back up
+    voice.unlock(); // no gesture after "Hey Pip", so at least wake the audio back up
     if (!heard && follow?.game && gamePlaying() && Date.now() < gameWaitUntil) { // still thinking: keep listening
       followInfo = { ...followInfo, outcome: 'silent, still waiting' };
       followUp = { expect: true, game: true, at: Date.now() };
@@ -840,7 +840,7 @@ function startListening({ auto = false, follow = null } = {}) {
     else if (!heard) { face.set('curious'); showCaption("I didn't catch that."); settleLater(); }
   };
   const begin = () => voice.listen({
-    continuous: !auto, // after "Hey Pip Pip", stop when they pause
+    continuous: !auto, // after "Hey Pip", stop when they pause
     onReady: () => {
       if (ended) return;
       if (auto) face.set('listening');

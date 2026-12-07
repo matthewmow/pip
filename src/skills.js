@@ -106,7 +106,7 @@ export const SKILLS = [
   { id: 'meet', name: 'Getting to know you', where: 'both', how: 'prompt' },
   { id: 'busy', name: 'Busy mode', where: 'both', how: 'app' },
   { id: 'privacy', name: 'Privacy mode', where: 'both', how: 'app' },
-  { id: 'wake', name: 'Wake word "Hey Pip Pip" (on the device)', where: 'both', how: 'app' },
+  { id: 'wake', name: 'Wake word "Hey Pip" (on the device)', where: 'both', how: 'app' },
   { id: 'startle', name: 'Startle at a loud bang', where: 'both', how: 'app' },
   { id: 'sounds', name: 'Sound effects (hiccups, sneezes, pops, dance music, chimes)', where: 'both', how: 'app' },
   { id: 'senses', name: 'Feels being picked up, shaken, tilted, plugged in or low on battery', where: 'both', how: 'app' },

@@ -1,4 +1,4 @@
-// wake.js — "Hey Pip Pip", heard on this device.
+// wake.js — "Hey Pip", heard on this device.
 //
 // Keyword spotting runs entirely in the browser: sherpa-onnx compiled to WebAssembly with a small
 // English model (public/wake/, built by .github/workflows/build-wake-word.yml). No audio leaves
@@ -24,12 +24,11 @@ const RATE = 16000;
 
 // Wake phrases as BPE tokens for the GigaSpeech KWS model (tools/wake/tokens.py makes them; a test
 // checks every token is in the model's vocabulary). The model often hears "pip" as "pep" or "pit",
-// and a fast "pip pip" as one word, so a few spellings share each label. "Hey Pip" on its own wakes
-// Pip too. Tested with 43 synthetic clips across 16 voices: about 70% caught (best on lower voices),
-// with "Hip hip hooray" and "Hey Pippen" the only near-misses out of 36 other phrases.
+// so a few spellings share the label. The phrase is "Hey Pip" (Dec 7, 2026); "Hey Pip Pip" still
+// works because it starts with it. The old "Pip Pip" spellings were dropped: "Hip hip hooray" was one
+// of only two false wakes in testing (the other, "Hey Pippen", still would be).
 export const KEYWORDS = [
   ...['▁HE Y ▁PI P', '▁HE Y ▁P E P', '▁HE Y ▁PI T', '▁HI ▁PI P'].map(t => `${t} @HEY_PIP`),
-  ...['▁PI P ▁PI P', '▁P E P ▁P E P', '▁PI P ▁P E P', '▁P E P ▁PI P', '▁PI T ▁PI P', '▁PI P ▁PI T'].map(t => `${t} @PIP_PIP`),
 ].join('\n');
 export const KEYWORD_SCORE = 2;
 export const KEYWORD_THRESHOLD = 0.2;

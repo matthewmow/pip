@@ -26,7 +26,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Rock-paper-scissors (Pip's throw picked fairly by the Worker before it sees yours) | both | prompt | ✅ M6 |
 | Over-the-top compliments | both | prompt | ✅ M6 |
 | Guess the mood | both | prompt | ✅ M6 |
-| Wake word "Hey Pip Pip" (on-device) | both | app | 🚧 M7 |
+| Wake word "Hey Pip" (on-device) | both | app | 🚧 M7 |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
 | Tic-tac-toe on screen (tap or say a square; Pip's moves checked in the browser, beatable on purpose, takes turns going first, score on the sign) | both | app + tool (`game`) | ✅ M11 |
 | YouTube videos and music (Claude finds the link with web search; Pip peeks over the video) | both, short clips at work | app + tool (`video`, `stop_video`) | ✅ M11 |
@@ -52,7 +52,7 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 
 **Hosted voice and routing**
 - [ ] First reply after opening the app is audible, on the speaker (not the earpiece), with the silent switch on
-- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip Pip" (wake word ✅ Dec 7, after fixing the follow-up window cutting replies off)
+- [ ] Reply right after hold-to-talk is audible; same after "Hey Pip" (wake word ✅ Dec 7, after fixing the follow-up window cutting replies off)
 - [ ] Long reply (ask for a story): no gaps between sentences, mouth moves with the words
 - [ ] Turn on airplane mode mid-reply: Pip finishes with the phone's own voice instead of hanging (TTS timeout, 10 s)
 - [ ] Leave Pip alone 10+ minutes, then talk: the first reply still plays (audio resume after idle)
@@ -60,9 +60,9 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 **Wake word**
 - [ ] First tap after opening arms the mic with at most one permission prompt
 - [ ] Hold the face to talk on that very first tap: one prompt, Pip hears you, and the reply isn't routed to the earpiece (start/pause race fix)
-- [ ] "Hey Pip Pip" from across the desk, 10 tries: note how many land
+- [ ] "Hey Pip" from across the desk, 10 tries: note how many land
 - [ ] Ten minutes of normal talk or TV nearby: note any false wake-ups
-- [ ] Say "Hey Pip Pip" then nothing: "I didn't catch that" after about 8 s, and the ear button glows again
+- [ ] Say "Hey Pip" then nothing: "I didn't catch that" after about 8 s, and the ear button glows again
 - [ ] A loud clap: a startle, but no wake
 
 **Follow-ups**
@@ -74,7 +74,7 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 
 **Everything else that holds the mic or the speaker**
 - [ ] A reminder rings while the wake word is on, and listening resumes afterwards
-- [ ] During a video: "Hey Pip Pip, stop the video" works, the video's own sound doesn't wake Pip, and no follow-up windows open
+- [ ] During a video: "Hey Pip, stop the video" works, the video's own sound doesn't wake Pip, and no follow-up windows open
 - [ ] Privacy tap and busy mode: the ear button goes dim and nothing listens
 - [ ] A deploy while Pip is idle: it reloads, says it got an upgrade, and the wake word re-arms on the next tap
 
@@ -237,7 +237,7 @@ Pip will live at home for testing and on my work desk as a novelty for me and co
 
 Done when: I can carry the phone between home and work, flip one switch, and get the right Pip with the right memories.
 
-### M7 — Wake word ("Hey Pip Pip") 🚧 Dec 6, 2026
+### M7 — Wake word ("Hey Pip") 🚧 Dec 6, 2026
 - [x] Always-listening wake word on the device, no training needed: sherpa-onnx open-vocabulary keyword spotting compiled to WebAssembly with the small English GigaSpeech KWS model (int8, built by `.github/workflows/build-wake-word.yml` into `public/wake/`). The phrase is just text in `KEYWORDS` (`public/wake.js`), so a fallback like "Hey Pipster" is a one-line change (`tools/wake/tokens.py`). Only after the wake word does audio go to speech-to-text and Claude
 - [x] Not Porcupine (free tier ended June 30, 2026) and no custom openWakeWord training run
 - [x] Ear button up top turns it on per device (off by default); glows while listening
@@ -246,11 +246,12 @@ Done when: I can carry the phone between home and work, flip one switch, and get
 - [x] Keep the screen on (Screen Wake Lock) while it's listening; iOS still pauses the mic when the screen locks or the app is backgrounded, so treat the phone as a dedicated, plugged-in Pip
 - [x] Sound reactions from the same mic stream, no AI: a startle at a loud bang
 - [x] Tested with synthetic voices: 43 "Hey Pip Pip" clips across 16 Aura speakers caught about 70% (better on lower voices); of 36 other phrases only "Hip hip hooray" and "Hey Pippen" woke it ("Hey Pip" counts as a wake). Tuned: several spellings per phrase (pip/pep/pit), boost 2, threshold 0.2
+- [x] Phrase shortened to "Hey Pip" (Dec 7, 2026): the "Pip Pip" spellings are gone, which also removes the "Hip hip hooray" false wake. Worth re-counting hits and false wakes with the shorter phrase
 - [ ] If it misses too often in real life: a small streaming speech model (sherpa-onnx streaming zipformer, ~20M params) with "Pip" as a hotword, same Action
 - [ ] Try it for real across the desk; tune the phrase or threshold
 - [ ] Perk up at voices; beat detection for dancing
 
-Done when: I can say "Hey Pip Pip" across the desk and it reliably answers, without random false wake-ups.
+Done when: I can say "Hey Pip" across the desk and it reliably answers, without random false wake-ups.
 
 ### M8 — Eyes (camera) and recognising people
 - [ ] "What am I holding?" — send one camera frame with the message, on request only
@@ -311,7 +312,7 @@ Done when: Pip notices me sit down, greets me by name, and looks at whoever is t
 - Which device it lives on
 - Speech providers (M3)
 - Model: Haiku by default; the Brain setting (M6) switches to Sonnet to compare. Maybe Sonnet only for search-heavy or game turns later
-- Final wake phrase: "Hey Pip Pip" or a fallback, after testing (M7)
+- ~~Final wake phrase~~ Decided Dec 7, 2026: "Hey Pip" (the "Pip Pip" spellings were dropped)
 - Calendar source for busy mode: ICS feed vs Microsoft Graph (M9)
 - YouTube search: YouTube Data API vs Pip's web search (M11)
 - Micro-servo stand vs the sturdier MG996R build (M10, on hold)
