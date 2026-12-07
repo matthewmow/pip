@@ -7,6 +7,7 @@ import { createReminders, enablePush, disablePush, pushState, pushSupported } fr
 import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
 import { createTicTacToe } from './games.js';
+import { createWordGames } from './wordgames.js';
 import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
 
 const $ = id => document.getElementById(id);
@@ -392,6 +393,8 @@ const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good qu
 async function send(text) {
   if (busy || priv || !text.trim()) return;
   if (ttt.active && ttt.handleText(text)) { touch(); return; } // a move, rematch or quit: no need to ask Claude
+  if (wg.active && wg.handleText(text)) { touch(); return; } // a letter, a mad-libs word or quit
+  wg.beforeSend(text);
   touch();
   const activity = heldActivity; heldActivity = null;
   busy = true; $('sendBtn').disabled = true;
@@ -421,7 +424,7 @@ async function send(text) {
       headers: authHeaders(),
       body: JSON.stringify({
         stream: true, messages: history, personality: persona()?.id, conversationId: convId, timezone,
-        activity, clock: face.clockOn || undefined, onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
+        activity, clock: face.clockOn || undefined, wordgame: wg.state(), onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
     if (res.status === 401) {
@@ -467,6 +470,7 @@ async function send(text) {
     if (reply.act) life.perform(reply.act);
     if (reply.sign) holdSign(reply.sign);
     if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
+    if (reply.wordgame) setTimeout(() => wg.apply(reply.wordgame), 500);
     if (reply.video) showVideo(reply.video);
     if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
     if (reply.stopVideo) closeVideo();
@@ -512,10 +516,19 @@ const ttt = createTicTacToe({
   face,
   say: (line, act) => quickLine(line, act),
   sign: text => holdSign(text, 6000),
-  onChange: on => { gameOn = on; if (on) { life.stop(); hush(); } },
+  onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
   onEnd: ({ result, score }) => { heldActivity = `playing tic-tac-toe with them (${result}; ${score})`; },
 });
 window.ttt = ttt;
+const wg = createWordGames({
+  face,
+  say: (line, act) => quickLine(line, act),
+  sign: text => holdSign(text, 6000),
+  ask: text => send(text),
+  onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
+  onEnd: ({ title, result }) => { heldActivity = `playing ${title} with them (${result})`; },
+});
+window.wg = wg;
 
 // YouTube on screen: the video sits up top and Pip peeks over the bottom edge.
 const videoBox = $('video');

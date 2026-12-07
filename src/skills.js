@@ -17,6 +17,83 @@ export const CLOCK_FORMATS = ['12h', '24h'];
 // browser runs it (so moves are checked and Pip can't cheat). Keep in sync with public/games.js.
 export const GAMES = ['tictactoe'];
 
+// Word games the app runs in public/wordgames.js (Claude starts them with the express "wordgame" field).
+export const WORD_GAMES = ['twenty', 'hangman', 'riddle', 'story', 'madlibs'];
+const oneLine = (v, n) => (typeof v === 'string' ? v.replace(/\s+/g, ' ').trim().slice(0, n) : '');
+const BLANK = /\{[^{}]{1,30}\}/g;
+
+// Claude's wordgame field → what the browser may act on. Starting a game needs everything it requires; an update is add / title / end / outcome.
+export function cleanWordGameReply(w) {
+  if (!w || typeof w !== 'object') return null;
+  const out = {};
+  if (WORD_GAMES.includes(w.game)) {
+    out.game = w.game;
+    const category = oneLine(w.category, 40);
+    if (w.game === 'twenty') {
+      out.mode = w.mode === 'you_pick' ? 'you_pick' : 'pip_picks';
+      if (category) out.category = category;
+      if (out.mode === 'pip_picks') { out.secret = oneLine(w.secret, 60); if (!out.secret) return null; }
+    } else if (w.game === 'hangman') {
+      const word = oneLine(w.word, 20).toLowerCase();
+      if (!/^[a-z]{3,14}$/.test(word)) return null;
+      out.word = word;
+      if (category) out.category = category;
+    } else if (w.game === 'riddle') {
+      out.question = oneLine(w.question, 240); out.answer = oneLine(w.answer, 80);
+      if (!out.question || !out.answer) return null;
+      out.hints = (Array.isArray(w.hints) ? w.hints : []).map(h => oneLine(h, 120)).filter(Boolean).slice(0, 3);
+    } else if (w.game === 'story') {
+      const add = oneLine(w.add, 300);
+      if (add) out.add = add;
+    } else if (w.game === 'madlibs') {
+      out.template = oneLine(w.template, 1400);
+      const n = (out.template.match(BLANK) || []).length;
+      if (n < 4 || n > 14) return null;
+      out.title = oneLine(w.title, 60);
+    }
+    return out;
+  }
+  const add = oneLine(w.add, 300); if (add) out.add = add;
+  const title = oneLine(w.title, 60); if (title) out.title = title;
+  if (w.end === true) out.end = true;
+  if (['you_won', 'pip_won', 'gave_up'].includes(w.outcome)) out.outcome = w.outcome;
+  return Object.keys(out).length ? out : null;
+}
+
+// The state the browser sends with each chat, cleaned up (never trust the browser's text).
+export function cleanWordGameState(w) {
+  if (!w || typeof w !== 'object' || !WORD_GAMES.includes(w.game)) return null;
+  const out = { game: w.game };
+  const num = (v, max) => Math.max(0, Math.min(max, Number(v) || 0));
+  if (w.game === 'twenty') Object.assign(out, { mode: w.mode === 'you_pick' ? 'you_pick' : 'pip_picks', category: oneLine(w.category, 40), secret: oneLine(w.secret, 60), asked: num(w.asked, 99) });
+  else if (w.game === 'hangman') Object.assign(out, { word: oneLine(w.word, 20).toLowerCase(), category: oneLine(w.category, 40), guessed: oneLine(w.guessed, 26).toLowerCase().replace(/[^a-z]/g, ''), wrong: num(w.wrong, 12) });
+  else if (w.game === 'riddle') Object.assign(out, { question: oneLine(w.question, 240), answer: oneLine(w.answer, 80), hints: (Array.isArray(w.hints) ? w.hints : []).map(h => oneLine(h, 120)).filter(Boolean).slice(0, 3), hintsGiven: num(w.hintsGiven, 9) });
+  else if (w.game === 'story') out.lines = (Array.isArray(w.lines) ? w.lines : []).slice(-30).map(l => ({ who: l?.who === 'pip' ? 'Pip' : 'They', text: oneLine(l?.text, 300) })).filter(l => l.text);
+  else return null; // mad libs never goes to Claude
+  return out;
+}
+
+// Per-turn game state for the live part of the prompt (it holds secrets, so it never goes in the cached part).
+export function wordGamePrompt(w) {
+  if (!w) return '';
+  if (w.game === 'twenty') {
+    return w.mode === 'pip_picks'
+      ? `20 questions is on and you are thinking of: "${w.secret}"${w.category ? ` (category: ${w.category})` : ''}. They have asked ${w.asked} of 20 questions so far, counting this message. Answer each honestly with yes, no or sometimes, and never change your answer. If they guess it right, celebrate and set wordgame.outcome to "you_won". Once they've used all 20 they get one last guess; if they miss it or give up, reveal it and set outcome "pip_won". Never hint at the answer beyond what they asked.`
+      : `20 questions is on and they are thinking of something${w.category ? ` in the category "${w.category}"` : ''}. They have answered ${w.asked} of your questions, so ask question ${Math.min(w.asked + 1, 20)} of 20 now: one yes/no question that narrows things down (or make a specific guess when you're fairly sure, and from question 15 on). Show the count only if it helps. If you guess right set wordgame.outcome to "pip_won"; if you use all 20 without it, admit defeat gracefully and set "you_won".`;
+  }
+  if (w.game === 'hangman') return `Hangman is on (the screen runs the letters and balloons). The word is "${w.word}"${w.category ? ` (category: ${w.category})` : ''}. Letters tried so far: ${w.guessed || 'none'}; wrong guesses: ${w.wrong} of 6. Never reveal or spell out the word. Cheer them on, and if they ask for a hint, hint at its meaning, never its letters.`;
+  if (w.game === 'riddle') {
+    const hints = w.hints.length ? ` Hints you may give, one per request, in this order: ${w.hints.map((h, i) => `${i + 1}) ${h}`).join('; ')}. Given so far: ${w.hintsGiven}.` : '';
+    return `A riddle is on: "${w.question}" The answer is "${w.answer}".${hints} If their guess is right (accept sensible wording), celebrate and set wordgame.outcome to "you_won". If they give up, reveal it and set "pip_won". Don't leak the answer otherwise.`;
+  }
+  if (w.game === 'story') {
+    return `Story time is on: you and they take turns adding a line. The story so far:
+${w.lines.map(l => `${l.who}: ${l.text}`).join('\n')}
+React in a few words to their latest line, then add your own next one or two sentences (say them out loud, and put just those sentences in wordgame.add). If they want to end it, write the ending in "add", give a short "title", and set "end" true. Keep it playful and clean.`;
+  }
+  return '';
+}
+
 export const SKILLS = [
   { id: 'chat', name: 'Chat and answers', where: 'both', how: 'prompt' },
   { id: 'search', name: 'Web search', where: 'both', how: 'tool' },
@@ -70,8 +147,14 @@ export const SKILLS = [
     prompt: ({ work }) => `Videos and music: if asked to play a video or some music, search the web for a matching YouTube video and put its youtube.com or youtu.be link in "video" with a short title, then say what you're putting on. Prefer official uploads, and long streams for background music like lo-fi.${work ? ' At work, keep it to short clips unless they ask for background music.' : ''} To stop a video, set "stop_video". Never make up a link: if you can't find one, say so.`,
   },
   {
-    id: 'games', name: '20 questions, would-you-rather and story adventures', where: 'both', how: 'prompt',
-    prompt: () => 'Word games: 20 questions (you think of something and answer yes or no, counting their questions, or you guess theirs), would-you-rather (silly, never gross or mean), and choose-your-own-adventure stories told in short beats with two choices each turn. Show a counter or score on your sign when it helps.',
+    id: 'wordgames', name: '20 questions, hangman, riddles, story time and mad libs', where: 'both', how: 'tool + app',
+    prompt: () => `Word games run on your screen through the "wordgame" field; the app keeps the secret, the count and the score, so never play them out in words alone. Always stay upbeat and playful, and never gross or mean. When a game is on you are told its state at the end of these instructions.
+  - 20 questions: if you pick, set wordgame {game:"twenty", mode:"pip_picks", secret, category} (they may name the category, or pick a fun one) and say you've got something, without saying what. If they pick, set {game:"twenty", mode:"you_pick", category} and ask smart yes/no questions. Set "outcome" ("you_won" means they beat you, "pip_won" means you did) when it ends.
+  - Hangman: set {game:"hangman", word, category}, a common word of 3 to 14 letters. The app runs the letters and balloons; chat, cheer and give hints about the meaning, never the letters.
+  - Riddles: set {game:"riddle", question, answer, hints} with up to three hints from vague to obvious. Judge their guesses generously and set "outcome" when it ends.
+  - Story time: set {game:"story", add} with a fun opening line and say that line aloud. Each turn say a short reaction and your next one or two sentences, and put just those sentences in "add". When they want to wrap up, write an ending in "add", a short "title", and set "end" true.
+  - Mad libs: set {game:"madlibs", title, template} where template is a funny story of about 80 to 140 words with 6 to 10 blanks written like {adjective}, {noun}, {plural noun}, {verb ending in ing}, {name of a food}. They can pick the topic, or you can. The app asks for each word and reads the finished story aloud, so just say a short intro.
+  Also fine in plain conversation: would-you-rather (silly, never mean) and choose-your-own-adventure stories told in short beats with two choices each turn.`,
   },
   {
     id: 'diary', name: 'Pip\'s diary', where: 'both', how: 'app + prompt',

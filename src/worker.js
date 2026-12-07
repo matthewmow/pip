@@ -14,7 +14,7 @@ import {
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
-import { SKILLS, EYE_COLORS, GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow } from './skills.js';
+import { SKILLS, EYE_COLORS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
@@ -84,7 +84,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'â€
 // cached by the API (cheaper and faster on every turn after the first); `live` is the per-turn part.
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
-  reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false,
+  reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false, wordgame = null,
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -127,7 +127,8 @@ ${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see wha
 
   const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now (no need to search for the current weather).` : ''}${diary ? `
 Your latest diary entry (${diary.day}), in case they ask about your diary: ${diary.text}` : ''}${activity ? `
-Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${onboarding ? `
+Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${wordgame ? `
+${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
 
 Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
@@ -159,6 +160,16 @@ const EXPRESS_TOOL = {
       act: { type: 'string', enum: ACTS, description: 'Optional little performance while speaking. Use sparingly.' },
       sign: { type: 'string', description: 'Optional. A few words (up to about 30 characters) to hold up on a sign above your face for a few seconds.' },
       game: { type: 'string', enum: GAMES, description: 'Optional. Start a game on your screen when they want to play it.' },
+      wordgame: {
+        type: 'object', description: 'Optional. Start or update a word game on your screen (see the word games skill). To start: game plus what that game needs. To update: add, title, end or outcome.',
+        properties: {
+          game: { type: 'string', enum: WORD_GAMES }, mode: { type: 'string', enum: ['pip_picks', 'you_pick'] },
+          category: { type: 'string' }, secret: { type: 'string' }, word: { type: 'string' },
+          question: { type: 'string' }, answer: { type: 'string' }, hints: { type: 'array', items: { type: 'string' } },
+          title: { type: 'string' }, template: { type: 'string' }, add: { type: 'string' }, end: { type: 'boolean' },
+          outcome: { type: 'string', enum: ['you_won', 'pip_won', 'gave_up'] },
+        },
+      },
       video: {
         type: 'object', description: 'Optional. Play a YouTube video on your screen: its youtube.com or youtu.be link from a web search, and a short title.',
         properties: { url: { type: 'string' }, title: { type: 'string' } }, required: ['url'],
@@ -246,6 +257,8 @@ export function parseReply(data) {
   if (input.onboarded === true) reply.onboarded = true;
   if (typeof input.sign === 'string' && input.sign.trim()) reply.sign = input.sign.replace(/\s+/g, ' ').trim().slice(0, 40);
   if (GAMES.includes(input.game)) reply.game = input.game;
+  const wg = cleanWordGameReply(input.wordgame);
+  if (wg) reply.wordgame = wg;
   const vid = youtubeId(input.video?.url);
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
@@ -475,7 +488,7 @@ async function chat(request, env, ctx) {
   const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
-    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
+    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
   });
   const res = await claudeFetch(env, {
     model,
