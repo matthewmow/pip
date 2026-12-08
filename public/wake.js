@@ -27,8 +27,13 @@ const RATE = 16000;
 // so a few spellings share the label. The phrase is "Hey Pip" (Dec 7, 2026); "Hey Pip Pip" still
 // works because it starts with it. The old "Pip Pip" spellings were dropped: "Hip hip hooray" was one
 // of only two false wakes in testing (the other, "Hey Pippen", still would be).
+// "Hey Pip" alone is short, so it gets a little help (Dec 7: it sometimes took three tries): a boost
+// (:) and a lower per-phrase threshold (#) than the global one. Lower the threshold further if it
+// still misses; raise it if Pip wakes up to things nobody said.
+export const HEY_PIP_BOOST = 2.5, HEY_PIP_THRESHOLD = 0.15;
 export const KEYWORDS = [
-  ...['▁HE Y ▁PI P', '▁HE Y ▁P E P', '▁HE Y ▁PI T', '▁HI ▁PI P'].map(t => `${t} @HEY_PIP`),
+  ...['▁HE Y ▁PI P', '▁HE Y ▁P E P', '▁HE Y ▁PI T', '▁HI ▁PI P', '▁HA Y ▁PI P', '▁HE Y ▁PI B']
+    .map(t => `${t} :${HEY_PIP_BOOST} #${HEY_PIP_THRESHOLD} @HEY_PIP`),
 ].join('\n');
 export const KEYWORD_SCORE = 2;
 export const KEYWORD_THRESHOLD = 0.2;
