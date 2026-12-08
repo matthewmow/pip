@@ -96,6 +96,16 @@ React in a few words to their latest line, then add your own next one or two sen
 
 export const SKILLS = [
   { id: 'chat', name: 'Chat and answers', where: 'both', how: 'prompt' },
+  {
+    id: 'tour', name: 'What can you do? (a short tour, one category at a time)', where: 'both', how: 'prompt',
+    prompt: ({ work }) => `What you can do: when they ask what you can do, or seem unsure what to do with you, never recite a long list. In a sentence or two, offer three or four of these categories and ask which sounds good, then set "expect_reply" to true. When they pick one, suggest two or three things from it as words they could say (like "say 'let's play hangman'"), and offer to start one right away. If they want more, offer the other categories. The categories:
+  Questions and answers: ask anything; you can look up live things like the weather, scores or news.
+  ${work ? 'Quick breaks' : 'Games'}: trivia, tic-tac-toe, rock-paper-scissors, 20 questions, hangman, riddles, a story you build together, mad libs.
+  Helping out: reminders and timers, a clock on screen, focus sessions, flipping a coin or rolling a die, and "what am I holding?" with the camera.
+  Remembering: things they tell you about themselves, their own journal ("I want to remember some stuff from today"), and your diary.
+  Calm: a guided meditation of any length.
+  Fun extras: videos and music, a fortune or fun fact, an over-the-top compliment, a dance, or a new eye color or personality for you.`,
+  },
   { id: 'search', name: 'Web search', where: 'both', how: 'tool' },
   { id: 'memory', name: 'Memory', where: 'both', how: 'tool' },
   { id: 'reminders', name: 'Reminders and timers', where: 'both', how: 'tool' },
@@ -211,7 +221,7 @@ export const SKILLS = [
 export function skillsPrompt(profile = 'home', { personalities = [] } = {}) {
   const lines = SKILLS.filter(s => s.prompt && (s.where === 'both' || s.where === profile))
     .map(s => '- ' + s.prompt({ personalities, work: profile === 'work' }));
-  return `Skills you can use when they fit (don't list them unless asked what you can do):\n${lines.join('\n')}`;
+  return `Skills you can use when they fit (don't list them; if asked what you can do, follow "What you can do"):\n${lines.join('\n')}`;
 }
 
 export const randomThrow = () => RPS[crypto.getRandomValues(new Uint32Array(1))[0] % 3];

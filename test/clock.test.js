@@ -35,3 +35,13 @@ test('clock formats match what the face draws', async () => {
   const face = await readFile(new URL('../public/face.js', import.meta.url), 'utf8');
   for (const f of CLOCK_FORMATS) assert.ok(face.includes(`'${f}'`), `face.js knows ${f}`);
 });
+
+test('asked what it can do, Pip offers a few categories instead of reciting everything', () => {
+  const home = skillsPrompt('home'), work = skillsPrompt('work');
+  for (const p of [home, work]) {
+    assert.match(p, /What you can do: .*never recite a long list/);
+    assert.match(p, /if asked what you can do, follow "What you can do"/);
+  }
+  assert.match(home, /\n {2}Games: trivia/);
+  assert.match(work, /\n {2}Quick breaks: trivia/);
+});

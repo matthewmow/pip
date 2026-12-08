@@ -32,6 +32,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Shh: quiet for a while (`quiet_minutes`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Flip a coin, roll a die (`toss`, result chosen by the Worker) | both | tool + app | ✅ built Dec 7, needs testing |
 | Shy when thanked or complimented (act `shy`) | both | tool | ✅ built Dec 7, needs testing |
+| "What can you do?": offers 3–4 categories, then examples from the one picked (`tour`) | both | prompt | ✅ built Dec 7, needs testing |
 | Guided meditation (`meditate`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Personal journal (`journal`, `journal_look`, My journal page) | both | tool + app | ✅ built Dec 7, needs testing |
 | Sound reactions: startle at a bang (✅), dance to the beat (later) | both | app | 🚧 M7 |
