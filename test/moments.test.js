@@ -55,6 +55,7 @@ test('the toss result in the prompt is the one the browser shows', async () => {
   assert.ok(['heads', 'tails'].includes(body.tossResult));
   assert.match(prompt, new RegExp(`coin in this message, it lands ${body.tossResult}`));
   assert.match(prompt, /Never correct or revisit an earlier answer/, "a new coin each turn must not read as a correction");
+  assert.match(prompt, /Stand by your earlier answers/, "no unprompted corrections of any kind");
 });
 
 test('the tea-break nudge shows up only at a long chat', () => {
