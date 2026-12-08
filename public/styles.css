@@ -115,7 +115,8 @@ legend { padding: 0; margin-bottom: 10px; font-size: 14px; color: var(--dim); }
 .linkrow:hover, .linkrow:focus-visible { text-decoration: underline; }
 
 /* memory page */
-body.page { overflow: auto; height: auto; min-height: 100%; -webkit-user-select: text; user-select: text; }
+html.page { overflow: auto; height: auto; }
+body.page { overflow: visible; height: auto; min-height: 100%; -webkit-user-select: text; user-select: text; }
 .mem { max-width: 680px; margin: 0 auto; padding: calc(20px + env(safe-area-inset-top)) 16px calc(40px + env(safe-area-inset-bottom)); }
 .mem-head h1 { margin: 12px 0 8px; font-size: 28px; }
 .mem h2 { font-size: 18px; margin: 32px 0 12px; }
