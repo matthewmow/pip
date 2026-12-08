@@ -592,6 +592,7 @@ med = createMeditation({
   speak: text => new Promise(done => {
     showCaption(text);
     if (!voiceOn()) return setTimeout(done, text.split(/\s+/).length * 450 + 500);
+    // rate .9 also lowers the hosted voice's pitch (it's played slower): deeper and calmer. Matt likes it (Dec 7); keep it.
     voice.say(text, { voice: store.get('rf_voice'), ...persona()?.voice, rate: .9, pitch: 1.05, onStart: () => face.speak(true), onEnd: () => { face.speak(false); done(); } });
   }),
   onEnd: completed => {
