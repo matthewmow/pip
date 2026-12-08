@@ -13,6 +13,7 @@ import { cameraSupported, openCamera, snap, closeCamera } from './camera.js';
 import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
 import { HOLIDAYS, outfitFor, chooseOutfit, msToCountdown } from './holidays.js';
+import { SONGS, parseScore } from './songs.js';
 // import { createSenses, sensesSupported, needsMotionPermission } from './senses.js'; // motion senses are off, see below
 
 const $ = id => document.getElementById(id);
@@ -35,6 +36,8 @@ let dnd = store.get('rf_busy') === 'on', priv = store.get('rf_private') === 'on'
 let cameraOn = false; // from the moment a photo is wanted until it's sent or cancelled (see lookWithCamera)
 let med = null, medPending = false; // guided meditation (see startMeditation)
 const meditating = () => medPending || !!med?.active;
+let stopSong = null, songPending = false; // a song playing (see playSong)
+const singing = () => songPending || !!stopSong;
 let gameOn = false, videoOn = false, wx = null; // a game or video on screen; the weather outside
 let synced = false;            // true once the server's settings have loaded
 let account = { mode: 'open', email: null, owner: true, name: '' };
@@ -110,7 +113,7 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || talking() || cameraOn || meditating() || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
+  isBusy: () => busy || !!mic || talking() || cameraOn || meditating() || singing() || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
   weather: () => wx,
 });
 window.life = life; // life.perform('dance') from the console
@@ -498,6 +501,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
     if (reply.outfit) wearOutfit(reply.outfit === 'none' ? null : reply.outfit);
     else if (HOLIDAYS[reply.act]) wearOutfit(HOLIDAYS[reply.act].outfit);
     if (HOLIDAYS[reply.act]?.sound) sfx.play(HOLIDAYS[reply.act].sound);
+    if (reply.song && SONGS[reply.song] && !priv && !dnd) { songPending = true; followUp = null; afterTalking(() => playSong(reply.song)); }
     if (reply.act === 'goodnight') { followUp = null; afterTalking(() => { if (!busy && !mic) { life.sleepNow(); face.prop('cap'); } }); }
     if (reply.sign) holdSign(reply.sign);
     if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
@@ -531,9 +535,43 @@ async function send(text, { image = null, journalRange = null } = {}) {
 // Valentine's, a windy day); Pip plays it only when free and awake, at most one per check.
 const convTurns = {};
 // wakeOk: true for things worth waking a napping Pip for (the New Year's countdown).
-const freeForMoment = (wakeOk = false) => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() && !countingDown &&
+const freeForMoment = (wakeOk = false) => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() && !singing() && !countingDown &&
   !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && (wakeOk || !life.asleep);
 let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); } catch { return {}; } })();
+// ---------- songs: carols and Happy Birthday, played on the device ----------
+// Claude picks one (express "song"); it starts once Pip stops talking. The mouth opens on each note,
+// Pip dances (or sways, for a slow one), and the sign shows the title. No mic while it plays (singing()
+// is in wakeWanted); a tap anywhere stops it.
+function playSong(id) {
+  songPending = false;
+  const s = SONGS[id];
+  if (!s || priv || dnd || stopSong) return;
+  life.stop(); hush(); followUp = null; touch();
+  face.set('happy'); face.pose(s.mood === 'sway' ? 'cozy' : 'dance'); face.think('music');
+  if (s.kind === 'christmas') face.burst('snow', 8000);
+  holdSign(`♪ ${s.title} ♪`, 600000);
+  let shut = null;
+  stopSong = sfx.song(parseScore(s.score), {
+    bpm: s.bpm,
+    onNote: (f, sec) => {
+      clearTimeout(shut);
+      face.mouthOpen(f ? .45 + Math.random() * .4 : 0);
+      if (f) shut = setTimeout(() => face.mouthOpen(.12), Math.min(400, sec * 700));
+    },
+    onEnd: finished => {
+      clearTimeout(shut); stopSong = null;
+      face.mouthOpen(null); face.pose(null); face.think(null);
+      holdSign(finished ? (s.kind === 'birthday' ? 'Happy birthday!' : '♪ The end! ♪') : null, finished ? 3000 : 0);
+      if (finished) { face.play([{ name: 'happy', dur: 2 }]); if (s.kind === 'birthday') face.burst('confetti', 6000); }
+      heldActivity = `playing "${s.title}" on your speaker${finished ? '' : ' (they stopped it)'}`;
+      touch(); settleLater();
+    },
+  });
+}
+function endSong() { songPending = false; stopSong?.(); }
+window.playSong = playSong; // playSong('jinglebells') from the console
+addEventListener('pointerdown', ev => { if (!stopSong) return; ev.stopPropagation(); ev.preventDefault(); endSong(); }, { capture: true });
+
 // ---------- holidays: outfits and the New Year's countdown ----------
 // The season's hat goes on by itself (holidays.js); asking Pip to wear something, or nothing, overrides
 // that until the season ends (or the end of the day outside a season). Stored per device.
@@ -854,7 +892,7 @@ function setBusy(on) {
   dnd = !!on;
   if (!dnd) store.set('rf_quiet_until', ''); // turning busy off by hand ends a timed "shh" too
   store.set('rf_busy', dnd ? 'on' : '');
-  if (dnd) { hush(); stopListening(); endCamera(); stopMeditation(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
+  if (dnd) { hush(); stopListening(); endCamera(); stopMeditation(); endSong(); life.stop(); face.prop('headphones', true); face.set('neutral'); showCaption('Busy mode. Headphones on, I\'ll stay quiet.'); }
   else { face.prop('headphones', focusing); if (!priv) { life.interact(); face.set('happy'); showCaption('Headphones off. I\'m all ears!'); } }
   paintModes();
 }
@@ -863,7 +901,7 @@ function setPrivate(on) {
   priv = !!on;
   store.set('rf_private', priv ? 'on' : '');
   if (priv) {
-    hush(); stopListening(); endCamera(); stopMeditation(); clearTimeout(holdTimer);
+    hush(); stopListening(); endCamera(); stopMeditation(); endSong(); clearTimeout(holdTimer);
     life.sleepNow();
     showCaption('Privacy mode: mic off, eyes closed.');
   } else {
@@ -907,7 +945,7 @@ function paintWake() {
 }
 
 function wakeWanted() {
-  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !cameraOn && !meditating() && !ringing && !pendingWake &&
+  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !cameraOn && !meditating() && !singing() && !ringing && !pendingWake &&
     document.visibilityState === 'visible' && sheet.classList.contains('hidden');
 }
 // Keep the listener in step with what Pip is doing.
@@ -1026,7 +1064,7 @@ wakeBtn.onclick = () => { voice.unlock(); setWake(!wakeOn); };
 let mic = null; // active listen session
 
 function startListening({ auto = false, follow = null } = {}) {
-  if (mic || busy || priv || cameraOn || meditating() || !voice.canListen) return;
+  if (mic || busy || priv || cameraOn || meditating() || singing() || !voice.canListen) return;
   if (!follow) { followChain = 0; followUp = null; }
   const hadMic = wake.state === 'listening';
   wake.pause(); // one microphone at a time
@@ -1461,7 +1499,7 @@ async function checkForUpdate() {
   if (updateWaiting) maybeReloadForUpdate();
 }
 function idleEnoughToReload() {
-  return !busy && !mic && !talking() && !cameraOn && !meditating() && !countingDown && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
+  return !busy && !mic && !talking() && !cameraOn && !meditating() && !singing() && !countingDown && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
     !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
 }
 function maybeReloadForUpdate() {

@@ -32,6 +32,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Shh: quiet for a while (`quiet_minutes`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Flip a coin, roll a die (`toss`, result chosen by the Worker) | both | tool + app | ✅ built Dec 7, needs testing |
 | Shy when thanked or complimented (act `shy`) | both | tool | ✅ built Dec 7, needs testing |
+| Songs: plays Christmas carols (Jingle Bells, We Wish You a Merry Christmas, Deck the Halls, Silent Night, Joy to the World) and Happy Birthday, chiptune style on the device; asks your birthday while getting to know you (`songs`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Holiday outfits and celebrations: season hats (Santa, witch, pilgrim, leprechaun, party, Fourth of July), "put on your reindeer antlers", acts for each holiday and birthdays, the New Year's countdown, "good night" (`holidays`) | both | tool + app | ✅ built Dec 7, needs testing |
 | "What can you do?": offers 3–4 categories, then examples from the one picked (`tour`) | both | prompt | ✅ built Dec 7, needs testing |
 | Guided meditation (`meditate`) | both | tool + app | ✅ built Dec 7, needs testing |

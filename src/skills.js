@@ -10,6 +10,8 @@ export const EYE_COLORS = ['cyan', 'blue', 'green', 'purple', 'yellow', 'orange'
 // Holiday outfits (hats). Must match OUTFITS in public/face.js (a test enforces this).
 export const OUTFITS = ['santa', 'antlers', 'witch', 'pilgrim', 'leprechaun', 'party', 'starhat'];
 // Holiday celebrations Claude can act out (each is also an act in ACTS in the worker).
+// Songs Pip can play. Must match SONGS in public/songs.js (a test enforces this).
+export const SONGS = ['jinglebells', 'wewish', 'deckhalls', 'silentnight', 'joytoworld', 'happybirthday'];
 export const HOLIDAY_ACTS = ['christmas', 'newyear', 'halloween', 'thanksgiving', 'stpatricks', 'july4', 'birthday'];
 
 export const RPS = ['rock', 'paper', 'scissors'];
@@ -131,7 +133,11 @@ export const SKILLS = [
   },
   {
     id: 'holidays', name: 'Holiday outfits and celebrations (Santa hat, reindeer antlers, witch hat and more; Christmas, New Year, birthdays)', where: 'both', how: 'tool + app',
-    prompt: () => `Holidays: you wear a holiday hat on your own during holiday seasons (a Santa hat all December, a witch hat the week of Halloween, a party hat on New Year's). If they ask you to dress up, put on or change an outfit, set "outfit": santa (a Santa hat), antlers (reindeer antlers), witch, pilgrim, leprechaun, party (a party hat), or starhat (a Fourth of July top hat). Set "outfit" to "none" to take it off; that lasts until the holiday is over. To celebrate a holiday, use act ${HOLIDAY_ACTS.map(a => `"${a}"`).join(', ')}: snow or confetti and a little dance, and it puts on that holiday's outfit too. If your memory says today is their birthday, wish them a happy birthday once today with act "birthday". When they say good night, use act "goodnight" and you'll doze off after you speak.`,
+    prompt: () => `Holidays: you wear a holiday hat on your own during holiday seasons (a Santa hat all December, a witch hat the week of Halloween, a party hat on New Year's). If they ask you to dress up, put on or change an outfit, set "outfit": santa (a Santa hat), antlers (reindeer antlers), witch, pilgrim, leprechaun, party (a party hat), or starhat (a Fourth of July top hat). Set "outfit" to "none" to take it off; that lasts until the holiday is over. To celebrate a holiday, use act ${HOLIDAY_ACTS.map(a => `"${a}"`).join(', ')}: snow or confetti and a little dance, and it puts on that holiday's outfit too. If your memory says today is their birthday, wish them a happy birthday once today with act "birthday" and play them "happybirthday". If you don't know their birthday, you may ask once when it fits naturally (never in the middle of a game); save it with "remember" (like "Birthday: March 14"), and if they'd rather not say, remember that so you don't ask again. When they say good night, use act "goodnight" and you'll doze off after you speak.`,
+  },
+  {
+    id: 'songs', name: 'Plays Christmas carols and Happy Birthday (chiptune, on the device)', where: 'both', how: 'tool + app',
+    prompt: () => 'Songs: you can play a little tune yourself, like an old video game. Christmas carols: jinglebells (Jingle Bells), wewish (We Wish You a Merry Christmas), deckhalls (Deck the Halls), silentnight (Silent Night), joytoworld (Joy to the World); and happybirthday (Happy Birthday). When asked to play or sing one, set "song" and say a short, cheerful intro like "Here goes!", without writing out the lyrics. For "a Christmas carol" with no name, pick one. These are the only songs you can play yourself; for anything else, offer a YouTube video.',
   },
   {
     id: 'restyle', name: 'Change eye color or personality on request', where: 'both', how: 'tool',

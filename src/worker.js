@@ -17,7 +17,7 @@ import { addJournal, listJournal, deleteJournal, journalSummary, journalRange, j
 import { cleanMeditation } from './meditation.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
-import { SKILLS, EYE_COLORS, OUTFITS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
+import { SKILLS, EYE_COLORS, OUTFITS, SONGS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
@@ -136,7 +136,7 @@ Your latest diary entry (${diary.day}), in case they ask about your diary: ${dia
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${wordgame ? `
 ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
 
-Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
+Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, their birthday (month and day; save it like "Birthday: March 14"), a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
 ${journal ? journal + '\n' : ''}If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.
 If they ask you to flip a coin in this message, it lands ${coin}; if they ask you to roll a die in this message, it shows ${die}. Say the result and set "toss".
@@ -186,6 +186,7 @@ const EXPRESS_TOOL = {
       expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
       quiet_minutes: { type: 'integer', description: 'Optional. They asked you to hush ("shh", "be quiet"): go quiet for this many minutes (10 unless they say). Busy mode turns off by itself after.' },
+      song: { type: 'string', enum: SONGS, description: 'Optional. Play one of your songs after you speak. See Songs.' },
       outfit: { type: 'string', enum: [...OUTFITS, 'none'], description: 'Optional. Put on a holiday outfit (a hat) when asked, or "none" to take it off. See Holidays.' },
       toss: { type: 'string', enum: ['coin', 'dice'], description: 'Optional. You flipped a coin or rolled a die (use the result given at the end of your instructions); the app animates it.' },
       journal: {
@@ -305,6 +306,7 @@ export function parseReply(data) {
   if (Number.isFinite(input.quiet_minutes) && input.quiet_minutes > 0) reply.quietMinutes = Math.min(120, Math.max(1, Math.round(input.quiet_minutes)));
   if (input.toss === 'coin' || input.toss === 'dice') reply.toss = input.toss;
   if (OUTFITS.includes(input.outfit) || input.outfit === 'none') reply.outfit = input.outfit;
+  if (SONGS.includes(input.song)) reply.song = input.song;
   if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
   if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
     reply.clock = { show: input.clock.show };

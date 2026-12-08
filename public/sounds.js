@@ -130,7 +130,33 @@ export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () 
     },
   };
 
+  // A song from songs.js: notes is [[frequency or 0 for a rest, beats], ...]. A square lead over a
+  // triangle and a soft octave below, chiptune style. Plays even with sound effects off (it was asked
+  // for). Returns stop(); onNote(freq, seconds) fires as each note starts, onEnd(finished) once.
+  function song(notes, { bpm = 120, onNote = () => {}, onEnd = () => {} } = {}) {
+    const beat = 60 / bpm;
+    let i = 0, stopped = false, timer = null;
+    if (ac() && ctx.state !== 'running') ctx.resume().catch(() => {});
+    const step = () => {
+      if (stopped) return;
+      if (i >= notes.length) { stopped = true; onEnd(true); return; }
+      const [f, beats] = notes[i++], dur = beats * beat;
+      if (f && ctx) {
+        try {
+          tone({ type: 'square', f0: f, dur: dur * .9, gain: .06, attack: .01 });
+          tone({ type: 'triangle', f0: f, dur: dur * .95, gain: .24, attack: .01 });
+          tone({ type: 'triangle', f0: f / 2, dur: dur * .9, gain: .1, attack: .02 });
+        } catch { /* audio hiccup of its own */ }
+      }
+      onNote(f, dur);
+      timer = setTimeout(step, dur * 1000);
+    };
+    step();
+    return () => { if (stopped) return; stopped = true; clearTimeout(timer); onEnd(false); };
+  }
+
   return {
+    song,
     unlock() { const c = ac(); if (c && c.state !== 'running') c.resume().catch(() => {}); },
     play(name) { if (FX[name] && ok()) { try { FX[name](); } catch { /* audio hiccup of its own */ } } },
     // For things you asked for, like an alarm: ignores the sound-effects setting and quiet hours.
