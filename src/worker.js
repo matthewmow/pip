@@ -129,7 +129,7 @@ ${skillsPrompt(profile, { personalities: Object.keys(PERSONALITIES) })}
 Every reply ends with exactly one call to the "express" tool: that is the only way your words reach ${work ? 'people' : 'your owner'}. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.
 ${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see what your owner chose to share here.' : '') + '\n' : ''}`;
 
-  const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now (no need to search for the current weather).` : ''}${diary ? `
+  const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now, going by their connection (no need to search for the current weather there; if they've told you they're somewhere else, go by that).` : ''}${diary ? `
 Your latest diary entry (${diary.day}), in case they ask about your diary: ${diary.text}` : ''}${activity ? `
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${wordgame ? `
 ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
@@ -137,7 +137,8 @@ ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
 Getting to know your owner: you two are new to each other. Over your next few replies, get to know them with short, friendly questions, one per reply: what to call them, what they do, a few things they enjoy, and what kind of company they'd like you to be (chatty or quiet, jokes, nudges and reminders). Skip anything your memory already covers. React to each answer before asking the next question, and save what you learn with "remember". Once you know their name and two or three other things, or they'd rather stop, wrap up warmly and set "onboarded" to true.` : ''}
 ${reminders ? '\n' + remindersPrompt(reminders, tz, now) + '\n' : ''}
 ${journal ? journal + '\n' : ''}If a rock-paper-scissors game is on, your throw this turn is ${rpsThrow}.
-If they ask you to flip a coin, it lands ${coin}; if they ask you to roll a die, it shows ${die}. Say the result and set "toss".${LONG_CHAT.includes(turns) ? `
+If they ask you to flip a coin in this message, it lands ${coin}; if they ask you to roll a die in this message, it shows ${die}. Say the result and set "toss".
+The time, the weather, the coin, the die and your throw above are fresh for this message only, and change every time. They never mean something you said earlier was wrong: earlier flips, rolls and throws stand as they were, and the weather you gave before was right when you gave it. Never correct or revisit an earlier answer because of them; only bring the weather up again if they ask.${LONG_CHAT.includes(turns) ? `
 You two have been chatting for a while (${turns} messages from them). If it fits, suggest a cozy break, like a tea break, once. Don't if they're in the middle of something.` : ''}`;
   return { stable, live };
 }

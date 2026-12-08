@@ -53,7 +53,8 @@ test('the toss result in the prompt is the one the browser shows', async () => {
     { ANTHROPIC_API_KEY: 'k', MODEL: 'm', WEB_SEARCH: 'off' });
   const body = await res.json();
   assert.ok(['heads', 'tails'].includes(body.tossResult));
-  assert.match(prompt, new RegExp(`coin, it lands ${body.tossResult}`));
+  assert.match(prompt, new RegExp(`coin in this message, it lands ${body.tossResult}`));
+  assert.match(prompt, /Never correct or revisit an earlier answer/, "a new coin each turn must not read as a correction");
 });
 
 test('the tea-break nudge shows up only at a long chat', () => {
