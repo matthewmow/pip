@@ -12,7 +12,7 @@ import { isTestBuild, buildLabel } from './channel.js';
 import { cameraSupported, openCamera, snap, closeCamera } from './camera.js';
 import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
-import { createSenses, sensesSupported, needsMotionPermission } from './senses.js';
+// import { createSenses, sensesSupported, needsMotionPermission } from './senses.js'; // motion senses are off, see below
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -1182,10 +1182,10 @@ function fillSheet() {
   speakReplies.checked = store.get('rf_speak') !== 'off';
   $('nudges').checked = store.get('rf_nudges') === 'on';
   $('sounds').checked = store.get('rf_sounds') !== 'off';
-  $('senses').checked = sensesWanted();
+  // $('senses').checked = sensesWanted(); // motion senses are off
   $('followup').checked = followUpOn();
   $('followupField').hidden = !voice.canListen;
-  $('sensesField').hidden = !sensesSupported();
+  // $('sensesField').hidden = !sensesSupported(); // motion senses are off
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -1221,7 +1221,7 @@ $('settingsForm').addEventListener('submit', async ev => {
 for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
   ['followup', on => { store.set('rf_followup', on ? 'on' : 'off'); if (!on) followUp = null; }],
-  ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
+  // motion senses are off: ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
 ]) {
@@ -1458,6 +1458,9 @@ try { const saved = JSON.parse(store.get(CLOCK_KEY) || 'null'); if (saved) face.
 window.applyClock = applyClock; // applyClock({ show: true, seconds: true }) from the console
 
 // ---------- senses: picked up, shaken, tilted, plugged in, low battery, lights out ----------
+// Motion senses are switched off (Dec 7, 2026): too hit or miss, and not every device has them (iPad).
+// The code is kept, commented out, along with public/senses.js and its tests, in case we come back to it.
+/*
 // The phone's own sensors (senses.js), so no Claude calls and no cost. On by default; one switch in
 // settings turns it off. iPhones ask once, the first time you tap Pip.
 const senses = createSenses({ emit: (kind, value) => feel(kind, value) });
@@ -1533,13 +1536,14 @@ async function startSenses(ask = false) {
 }
 function stopSenses() { senses.stop(); }
 window.feel = feel; // feel('shake') from the console
+*/
 
 // ---------- wake-up ----------
 paintChips(face.current);
 paintModes();
 paintWake();
 settingsReady.then(() => {
-  startSenses();
+  // startSenses(); // motion senses are off
   if (wakeOn) { wake.arm(); paintWake(); } // the first tap opens the mic; iOS refuses it on load
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);

@@ -109,7 +109,8 @@ export const SKILLS = [
   { id: 'wake', name: 'Wake word "Hey Pip" (on the device)', where: 'both', how: 'app' },
   { id: 'startle', name: 'Startle at a loud bang', where: 'both', how: 'app' },
   { id: 'sounds', name: 'Sound effects (hiccups, sneezes, pops, dance music, chimes)', where: 'both', how: 'app' },
-  { id: 'senses', name: 'Feels being picked up, shaken, tilted, plugged in or low on battery', where: 'both', how: 'app' },
+  // Off (Dec 7, 2026): too hit or miss, and not on every device. Kept for later.
+  // { id: 'senses', name: 'Feels being picked up, shaken, tilted, plugged in or low on battery', where: 'both', how: 'app' },
   {
     id: 'clock', name: 'Floating clock', where: 'both', how: 'tool + app',
     prompt: () => 'Clock: when asked to show a clock or the time on screen, set "clock" to {"show": true} and say something brief. Add "format" ("12h" or "24h") or "seconds": true only if they ask for it. The time floats above your face in your eye color while you peek around it and keep chatting. To put it away, set "clock" to {"show": false}. If they only ask what time it is, just answer out loud.',

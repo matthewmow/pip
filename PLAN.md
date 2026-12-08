@@ -43,7 +43,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Would-you-rather and choose-your-own-adventure stories | both | prompt | ✅ M11 |
 | Morning hello (first open of the day, 5am–1pm: weather, a fun fact, today's reminders) | both | app + prompt | ✅ M11 |
 | Floating clock: ask for it and it floats above the face in the eye color (12h or 24h, optional seconds); the face tucks in below and now and then leans out to peek around it, still watching and chatting; stays on this device until put away | both | tool (`clock`) + app | ✅ |
-| Feels the phone: picked up, set down, shaken (dizzy, grumpier if repeated), a lean slides the eyes downhill, plugged in / unplugged / low / critical / full battery, lights out and back (no Claude calls; iPhones ask for motion once; Safari shares no battery and few browsers share room light) | both | app (`public/senses.js`) | ✅ |
+| Feels the phone: picked up, set down, shaken (dizzy, grumpier if repeated), a lean slides the eyes downhill, plugged in / unplugged / low / critical / full battery, lights out and back (no Claude calls; iPhones ask for motion once; Safari shares no battery and few browsers share room light) | both | app (`public/senses.js`) | ⏸ off Dec 7 (hit or miss, not on every device); code kept, commented out |
 | Photo booth | both | app | M11 (needs M8) |
 | "What am I holding?" | both | tool | M8 |
 | Calendar awareness | work | tool | M9 |
@@ -79,7 +79,8 @@ The newest voice work has only been tried in tests and on the laptop. Run this o
 - [ ] 20 questions entirely by voice, start to finish
 - [ ] Typing a message never opens a follow-up window
 
-**Senses (built, never vetted)** — iPhone Safari gives web pages motion only: no battery level and no light sensor, so plugged, unplugged, low, critical, full, dark and light can't fire there (they work on Chrome for Android or a laptop). Tap once after opening so iOS can ask for motion access, and make sure Pip isn't busy, private, in a game or a video, or mid-reply (it ignores the senses then)
+**Senses: switched off Dec 7, 2026.** Tested on the iPhone: shake, pick up and set down mostly worked, but it was hit or miss and won't work on every device (Griffin wants Pip on his iPad), so it's off and the setting is gone. The code is commented out, not deleted. The checklist below is kept for if it ever comes back.
+**(Old notes)** — iPhone Safari gives web pages motion only: no battery level and no light sensor, so plugged, unplugged, low, critical, full, dark and light can't fire there (they work on Chrome for Android or a laptop). Tap once after opening so iOS can ask for motion access, and make sure Pip isn't busy, private, in a game or a video, or mid-reply (it ignores the senses then)
 - [ ] iOS motion prompt appears on a tap (not on the same tap as the mic prompt), and the setting `rf_senses` is on
 - [ ] Pick Pip up after it has sat still: a jolt, a happy face and a sign; while asleep (daytime): "Hey! I was napping!"
 - [ ] Put it down after holding it 3+ seconds: usually a nod and a sign
@@ -373,7 +374,7 @@ Done when: I say "tell Griffin dinner's ready" and his Pip says "Message from Da
 - [ ] Searches take ~5–7 s with Haiku. If that drags, try a dedicated weather API tool (fast, free) or Sonnet for search-heavy questions
 
 ## Trigger wishlist (from Matt, Dec 7, 2026)
-Things that could set Pip off, sorted against what exists. Status: ✅ built (needs testing) · ◐ partly there (the reaction or the sensing exists, not both) · ⏳ already in a milestone · 🆕 new. "iPhone" notes what Safari allows a web page there.
+Things that could set Pip off, sorted against what exists. **Motion triggers (N1, N3–N7 and anything else that needs the motion sensor) are parked: motion senses were switched off Dec 7.** Status: ✅ built (needs testing) · ◐ partly there (the reaction or the sensing exists, not both) · ⏳ already in a milestone · 🆕 new. "iPhone" notes what Safari allows a web page there.
 
 **Phone**
 | # | Trigger | What Pip does | Status | Notes |
