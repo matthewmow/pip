@@ -157,6 +157,18 @@ export function createLife(face, { isBusy = () => false, speed = 1, onActivity =
       async run(f, w) { f.pose('yawn'); f.setBase('grumpy'); await w(1600); f.prop('mug'); f.pose('cozy'); await w(2500); f.setBase('happy'); await w(1200); f.pose(null); },
     },
     midnight: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.pose('yawn'); await w(1800); f.pose('cozy'); await w(900); f.pose(null); } },
+    // Holidays: the celebrations Claude can call (acts) and the big-day moments use. The outfit itself is
+    // put on by app.js (it outlasts the behaviour); these are the confetti, snow and the little dance.
+    christmas: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('happy'); f.burst('snow', 7000); f.pose('dance'); await w(3200); f.pose(null); f.look(0, -.7, 1500); await w(1500); } },
+    christmaseve: { levels: [], weight: 0, cooldown: 0, activity: 'watching the sky for Santa', async run(f, w) { f.setBase('curious'); f.look(.5, -.9, 3000); f.burst('snow', 6000); await w(2500); f.look(-.5, -.9, 2500); await w(2200); f.think('star'); await w(2500); f.think(null); await w(300); } },
+    newyear: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('happy'); f.burst('confetti', 7000); f.pose('dance'); await w(3500); f.pose(null); await w(300); } },
+    halloween: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.hide(1); await w(1200); f.pose('wide'); f.hide(0); f.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 1.5 }]); f.burst('confetti', 4000); await w(1800); f.pose(null); f.wink(); await w(600); } },
+    thanksgiving: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('love'); f.think('heart'); await w(3500); f.think(null); f.setBase('happy'); await w(300); } },
+    stpatricks: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('happy'); f.burst('confetti', 5000); f.wink(); await w(700); f.pose('dance'); await w(2500); f.pose(null); await w(300); } },
+    july4: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('happy'); f.burst('confetti', 7000); f.look(0, -.8, 2500); f.pose('wide'); await w(1500); f.pose('dance'); await w(2500); f.pose(null); await w(300); } },
+    birthday: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('happy'); f.burst('confetti', 7000); f.pose('dance'); await w(3500); f.pose(null); await w(300); } },
+    // "Good night, Pip": a yawn and a nod off (app.js puts it properly to sleep once it's done talking).
+    goodnight: { levels: [], weight: 0, cooldown: 0, act: true, async run(f, w) { f.setBase('sleepy'); f.pose('yawn'); await w(1600); f.pose('doze'); await w(1200); } },
     valentine: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.setBase('love'); f.think('heart'); await w(4500); f.think(null); await w(300); } },
     windy: { levels: [], weight: 0, cooldown: 0, async run(f, w) { for (let i = 0; i < 4; i++) { f.look(-.8, 0, 450); await w(500); f.look(.8, 0, 450); await w(500); } f.look(0, 0, 400); await w(400); } },
     flip: { levels: [], weight: 0, cooldown: 0, async run(f, w) { f.look(0, -.6, 900); f.fx('flip'); await w(1100); f.look(0, 0, 300); } }, // coin toss

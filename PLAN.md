@@ -32,6 +32,7 @@ Every ability Pip has is a **skill**: one thing it can do, where it runs (home, 
 | Shh: quiet for a while (`quiet_minutes`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Flip a coin, roll a die (`toss`, result chosen by the Worker) | both | tool + app | ✅ built Dec 7, needs testing |
 | Shy when thanked or complimented (act `shy`) | both | tool | ✅ built Dec 7, needs testing |
+| Holiday outfits and celebrations: season hats (Santa, witch, pilgrim, leprechaun, party, Fourth of July), "put on your reindeer antlers", acts for each holiday and birthdays, the New Year's countdown, "good night" (`holidays`) | both | tool + app | ✅ built Dec 7, needs testing |
 | "What can you do?": offers 3–4 categories, then examples from the one picked (`tour`) | both | prompt | ✅ built Dec 7, needs testing |
 | Guided meditation (`meditate`) | both | tool + app | ✅ built Dec 7, needs testing |
 | Personal journal (`journal`, `journal_look`, My journal page) | both | tool + app | ✅ built Dec 7, needs testing |
@@ -402,11 +403,11 @@ Things that could set Pip off, sorted against what exists. **Motion triggers (N1
 | N16 | Midnight | Yawns: "Tomorrow already?" | ✅ | Built Dec 7: 12:00–12:15am, only if Pip is awake |
 | N17 | Sunset | Eyes warm toward amber for the evening | 🆕 | Weather data has sunset; tint the eye color gently |
 | N18 | Still up after 11pm | "Late night?" gentle nudge | ◐ | A grumpy poke after midnight exists; a kind nudge on first touch after 11 is new |
-| N19 | A birthday it knows | Party hat, chiptune, sign | ⏳ | "Party hat on special days" in M5. Birthdays come from memory |
-| N20 | Christmas season | Santa hat | ⏳ | "Seasonal and holiday costumes" in M11; needs a new prop |
-| N21 | Halloween | Pumpkin, spooky glow | ⏳ | Same; new prop |
-| N22 | New Year's Eve | Countdown on the sign, confetti at midnight | ⏳ | Same; confetti is a new effect |
-| N23 | Thanksgiving | Turkey bubble, thankful heart eyes | ⏳ | Heart eyes exist (`love`); turkey bubble picture new |
+| N19 | A birthday it knows | Party hat, confetti, a little dance, "Happy birthday!" | ✅ | Built Dec 7: Claude uses act `birthday` once on the day when memory has their birthday |
+| N20 | Christmas season | Santa hat | ✅ | Built Dec 7: Santa hat on by itself Dec 1–26; act `christmas` (snow and a dance); Christmas Eve and Christmas Day moments with sleigh bells |
+| N21 | Halloween | Witch hat, a "Boo!" | ✅ | Built Dec 7: witch hat Oct 24–31; act and moment `halloween` (hides, pops up, confetti) |
+| N22 | New Year's Eve | Countdown on the sign, confetti at midnight | ✅ | Built Dec 7: 10-second countdown from 23:59:50 if Pip is open (wakes it up), then confetti; party hat Dec 31–Jan 1 |
+| N23 | Thanksgiving | Pilgrim hat, thankful heart eyes | ✅ | Built Dec 7: pilgrim hat Thanksgiving week; act and moment `thanksgiving` |
 | N24 | Valentine's Day | Heart eyes | ✅ | Built Dec 7: heart eyes and a heart bubble once on Feb 14 |
 
 **Weather** (Open-Meteo data is already fetched every 30 minutes)
@@ -437,7 +438,7 @@ Things that could set Pip off, sorted against what exists. **Motion triggers (N1
 | # | Trigger | What Pip does | Status | Notes |
 |---|---|---|---|---|
 | N41 | "Thank you" | Blushes; eyes shrink and bounce | ✅ | Built Dec 7: act `shy` (new pose); Claude uses it when thanked |
-| N42 | "Good night" | Dims, nightcap, falls asleep | ◐ | Nightcap and sleep exist; needs a "go to sleep" act Claude can call |
+| N42 | "Good night" | Yawns, nightcap, falls asleep | ✅ | Built Dec 7: act `goodnight`; the app puts Pip to sleep once it finishes talking |
 | N43 | Frustration or swearing | Calm eyes, offers a breathing break | 🆕 | Prompt guidance; a breathing animation would be new |
 | N44 | You tell a joke | Rim-shot, then an eyeroll or a laugh | ◐ | Eyeroll act exists; rim-shot sound new |
 | N45 | "How am I doing?" | Sums up today from memory and reminders | ✅ | Works as a normal chat: memory and reminders are in the prompt |

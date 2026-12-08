@@ -17,7 +17,7 @@ import { addJournal, listJournal, deleteJournal, journalSummary, journalRange, j
 import { cleanMeditation } from './meditation.js';
 import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cleanSpeechText, synthesize } from './tts.js';
 import { profileFrom, cleanScope } from './profiles.js';
-import { SKILLS, EYE_COLORS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
+import { SKILLS, EYE_COLORS, OUTFITS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
@@ -25,7 +25,8 @@ import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 // ("listening" is left out: the app sets it itself while the mic is open.)
 export const EMOTIONS = ['neutral', 'happy', 'curious', 'thinking', 'surprised', 'sleepy', 'sad', 'grumpy', 'love'];
 // Little performances Claude can add to a reply. Keep in sync with the behaviours marked act in public/personality.js.
-export const ACTS = ['dance', 'hiccup', 'sneeze', 'wink', 'eyeroll', 'nod', 'shy', 'shake', 'shrug', 'wave', 'celebrate', 'peekaboo'];
+export const ACTS = ['dance', 'hiccup', 'sneeze', 'wink', 'eyeroll', 'nod', 'shy', 'shake', 'shrug', 'wave', 'celebrate', 'peekaboo',
+  'christmas', 'newyear', 'halloween', 'thanksgiving', 'stpatricks', 'july4', 'birthday', 'goodnight'];
 
 const MAX_MESSAGES = 20;
 const MAX_CHARS = 4000;
@@ -88,7 +89,7 @@ export const cleanActivity = a => (typeof a === 'string' ? a.replace(/[^\w ,.'â€
 export function systemParts(name, personality = DEFAULT_PERSONALITY, {
   memory = null, tz = 'UTC', now = Date.now(), place = '', search = false, activity = '', onboarding = false,
   reminders = null, profile = 'home', rpsThrow = 'rock', weather = null, diary = null, clockOn = false, wordgame = null,
-  coin = 'heads', die = 4, turns = 0, journal = '',
+  coin = 'heads', die = 4, turns = 0, journal = '', wearing = null,
 } = {}) {
   const p = PERSONALITIES[Object.hasOwn(PERSONALITIES, personality) ? personality : DEFAULT_PERSONALITY];
   const work = profile === 'work';
@@ -130,7 +131,7 @@ ${skillsPrompt(profile, { personalities: Object.keys(PERSONALITIES) })}
 Every reply ends with exactly one call to the "express" tool: that is the only way your words reach ${work ? 'people' : 'your owner'}. Pick the emotion your face should show while you say it, matching the feeling of your reply rather than repeating theirs. Use "look" only when glancing somewhere adds something. Use "act" now and then, at most about one reply in five, when a little performance fits: wave hello or goodbye, celebrate good news, dance when music comes up, eyeroll at a bad pun, nod or shake for yes and no.
 ${memory ? '\n' + memoryPrompt(memory, tz) + (work ? '\nAt work you only see what your owner chose to share here.' : '') + '\n' : ''}`;
 
-  const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now, going by their connection (no need to search for the current weather there; if they've told you they're somewhere else, go by that).` : ''}${diary ? `
+  const live = `It is ${when} where your owner is.${clockOn ? ' Your floating clock is showing on screen right now.' : ''}${wearing ? ` You're wearing your ${{ santa: 'Santa hat', antlers: 'reindeer antlers', witch: 'witch hat', pilgrim: 'pilgrim hat', leprechaun: 'leprechaun hat', party: 'party hat', starhat: 'Fourth of July top hat' }[wearing]} right now.` : ''}${place ? ` They are probably near ${place} (from their connection; may be off).` : ''}${weather ? ` Outside it's ${describeWeather(weather)} right now, going by their connection (no need to search for the current weather there; if they've told you they're somewhere else, go by that).` : ''}${diary ? `
 Your latest diary entry (${diary.day}), in case they ask about your diary: ${diary.text}` : ''}${activity ? `
 Just before this message you were ${activity}. Mention it only if it fits naturally, for example if they woke you from a nap or you have a thought about your book. Don't force it.` : ''}${wordgame ? `
 ${wordGamePrompt(wordgame)}` : ''}${onboarding ? `
@@ -185,6 +186,7 @@ const EXPRESS_TOOL = {
       expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
       quiet_minutes: { type: 'integer', description: 'Optional. They asked you to hush ("shh", "be quiet"): go quiet for this many minutes (10 unless they say). Busy mode turns off by itself after.' },
+      outfit: { type: 'string', enum: [...OUTFITS, 'none'], description: 'Optional. Put on a holiday outfit (a hat) when asked, or "none" to take it off. See Holidays.' },
       toss: { type: 'string', enum: ['coin', 'dice'], description: 'Optional. You flipped a coin or rolled a die (use the result given at the end of your instructions); the app animates it.' },
       journal: {
         type: 'object', description: 'Optional. Save an entry in their personal journal (see the journal skill): their own words, lightly tidied, first person.',
@@ -302,6 +304,7 @@ export function parseReply(data) {
   if (med) reply.meditate = med;
   if (Number.isFinite(input.quiet_minutes) && input.quiet_minutes > 0) reply.quietMinutes = Math.min(120, Math.max(1, Math.round(input.quiet_minutes)));
   if (input.toss === 'coin' || input.toss === 'dice') reply.toss = input.toss;
+  if (OUTFITS.includes(input.outfit) || input.outfit === 'none') reply.outfit = input.outfit;
   if (typeof input.expect_reply === 'boolean') reply.expectReply = input.expect_reply;
   if (input.clock && typeof input.clock === 'object' && typeof input.clock.show === 'boolean') {
     reply.clock = { show: input.clock.show };
@@ -535,7 +538,7 @@ async function chat(request, env, ctx) {
   const place = [cf.city, cf.region, cf.country].filter(Boolean).join(', ');
   const express = stream ? { ...EXPRESS_TOOL, eager_input_streaming: true } : EXPRESS_TOOL;
   const { stable, live } = systemParts(env.ROBOT_NAME || 'Pip', body.personality, {
-    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
+    memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wearing: OUTFITS.includes(body.outfit) ? body.outfit : null, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
     coin, die, turns: Number.isInteger(body.turns) ? body.turns : 0, journal,
   });
   const res = await claudeFetch(env, {

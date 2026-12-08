@@ -53,6 +53,11 @@ const NUM = ['w', 'h', 'r', 'lidL', 'lidR', 'lidTilt', 'bot', 'scaleL', 'scaleR'
 export const PROPS = ['glasses', 'book', 'headphones', 'cap', 'partyhat', 'mug', 'sunglasses', 'umbrella', 'scarf'];
 // Weather falling past the face: face.sky('rain' | 'snow' | null).
 export const SKIES = ['rain', 'snow'];
+// Holiday outfits: a hat that stays on (reset() doesn't take it off) until outfit(null). face.outfit('santa').
+// Head props a behaviour puts on (party hat, nightcap, headphones, umbrella) hide it for the moment.
+export const OUTFITS = ['santa', 'antlers', 'witch', 'pilgrim', 'leprechaun', 'party', 'starhat'];
+// Things that rain down over the whole screen for a few seconds: face.burst('confetti' | 'snow').
+export const BURSTS = ['confetti', 'snow'];
 export const ICONS = ['fish', 'cloud', 'pizza', 'star', 'music', 'heart', 'sun'];
 
 // Eye colours the owner can choose. Moods with their own colour (sad, grumpy, love) keep it.
@@ -146,6 +151,8 @@ export function createFace(canvas, opts = {}) {
   let flipT = -1;                                  // book page flip start (ms), -1 = none
   let hand = null;                                 // { kind, t0, dur, tx, ty }
   let skyKind = null, skyShown = null, skyA = 0;  // falling rain or snow
+  let outfitName = null, outfitShown = null, outfitA = 0; // holiday hat (fades out before a change)
+  const bursts = [];                               // { kind, t0, dur }: confetti or a snow flurry
   let bubble = { icon: null, a: 0, shown: null };  // thought bubble
   let fly = { on: false, a: 0, x: 0, y: 0, t0: 0 };
   let gum = null;                                  // { t0, grow } bubble-gum bubble
@@ -338,6 +345,9 @@ export function createFace(canvas, opts = {}) {
       rr(sp - 108, y0 - 12, 216, 26, 13); ctx.globalAlpha = propA.cap * .3; ctx.fill(); stroke(propA.cap * .9, 8); ctx.stroke();
       ctx.beginPath(); ctx.arc(sp - 176, y0 + 50, 18, 0, Math.PI * 2); ctx.globalAlpha = propA.cap * .9; ctx.fillStyle = PROP_INK; ctx.fill();
     }
+    // holiday outfit: a hat on the left eye (antlers on both), hidden while a behaviour wears something on its head
+    const oa = outfitA * (1 - Math.max(propA.partyhat, propA.cap, propA.headphones, propA.umbrella));
+    if (oa > .02 && outfitShown) drawOutfit(outfitShown, oa, sp, et, col);
     // party hat: a striped cone on the left eye
     if (propA.partyhat > .02) {
       const y0 = et - 10, bx = -sp;
@@ -463,6 +473,64 @@ export function createFace(canvas, opts = {}) {
     ctx.restore();
     if (hand) drawHand(now, col);
     if (skyA > .02) drawSky(now, col);
+    if (bursts.length) drawBursts(now, col);
+  }
+  function starPath(x, y, r) {
+    ctx.beginPath();
+    for (let i = 0; i < 10; i++) { const rr2 = i % 2 ? r * .45 : r, a2 = -Math.PI / 2 + i * Math.PI / 5; ctx.lineTo(x + Math.cos(a2) * rr2, y + Math.sin(a2) * rr2); }
+    ctx.closePath();
+  }
+  // The holiday hats, drawn in the same glowing line style as the other props.
+  function drawOutfit(name, a, sp, et, col) {
+    const y0 = et - 10, bx = -sp;
+    const fill = (k = .3) => { ctx.fillStyle = col; ctx.globalAlpha = a * k; ctx.fill(); };
+    const ink = (k = 1) => { ctx.fillStyle = PROP_INK; ctx.globalAlpha = a * k; ctx.fill(); };
+    if (name === 'santa') {          // a floppy cone that droops toward the middle, a fur band and a pompom
+      ctx.beginPath(); ctx.moveTo(bx - 74, y0 - 20); ctx.quadraticCurveTo(bx - 30, y0 - 200, bx + 150, y0 - 78);
+      ctx.quadraticCurveTo(bx + 40, y0 - 120, bx + 74, y0 - 20); ctx.closePath(); fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); rr(bx - 88, y0 - 30, 176, 34, 17); ink(.55); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx + 156, y0 - 72, 22, 0, Math.PI * 2); ink(.9);
+    }
+    if (name === 'antlers') {        // a little reindeer: antlers above both eyes
+      stroke(a * .9, 10);
+      for (const sx of [-1, 1]) {
+        const x = sx * sp;
+        ctx.beginPath(); ctx.moveTo(x, et - 6); ctx.quadraticCurveTo(x + sx * 20, et - 100, x + sx * 70, et - 170);
+        ctx.moveTo(x + sx * 12, et - 66); ctx.lineTo(x - sx * 34, et - 112);
+        ctx.moveTo(x + sx * 40, et - 122); ctx.lineTo(x + sx * 4, et - 168);
+        ctx.moveTo(x + sx * 30, et - 96); ctx.lineTo(x + sx * 84, et - 110); ctx.stroke();
+      }
+    }
+    if (name === 'witch') {          // a wide brim and a tall cone with a bent tip
+      ctx.beginPath(); ctx.ellipse(bx, y0 - 6, 124, 20, 0, 0, Math.PI * 2); fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 60, y0 - 16); ctx.lineTo(bx - 14, y0 - 140); ctx.quadraticCurveTo(bx + 10, y0 - 200, bx + 70, y0 - 188);
+      ctx.quadraticCurveTo(bx + 22, y0 - 160, bx + 62, y0 - 16); ctx.closePath(); fill(); stroke(a * .9, 8); ctx.stroke();
+      stroke(a * .7, 6); ctx.beginPath(); ctx.moveTo(bx - 52, y0 - 44); ctx.lineTo(bx + 58, y0 - 44); ctx.stroke();
+    }
+    if (name === 'pilgrim' || name === 'leprechaun') { // a tapered top hat: a buckle, or a shamrock
+      ctx.beginPath(); rr(bx - 100, y0 - 22, 200, 24, 12); fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 64, y0 - 20); ctx.lineTo(bx - 50, y0 - 156); ctx.lineTo(bx + 50, y0 - 156); ctx.lineTo(bx + 64, y0 - 20); ctx.closePath();
+      fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); rr(bx - 60, y0 - 62, 120, 28, 6); fill(.45); stroke(a * .9, 6); ctx.stroke();
+      if (name === 'pilgrim') { stroke(a * .95, 6); ctx.beginPath(); rr(bx - 18, y0 - 66, 36, 36, 4); ctx.stroke(); }
+      else {
+        for (const [dx, dy] of [[0, -12], [-11, 4], [11, 4]]) { ctx.beginPath(); ctx.arc(bx + 34 + dx, y0 - 110 + dy, 11, 0, Math.PI * 2); ink(.9); }
+        stroke(a * .9, 5); ctx.beginPath(); ctx.moveTo(bx + 34, y0 - 104); ctx.quadraticCurveTo(bx + 38, y0 - 86, bx + 48, y0 - 80); ctx.stroke();
+      }
+    }
+    if (name === 'starhat') {        // a tall striped top hat with stars on the band (the Fourth of July)
+      ctx.beginPath(); rr(bx - 100, y0 - 22, 200, 24, 12); fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); rr(bx - 56, y0 - 176, 112, 158, 10); fill(); stroke(a * .9, 8); ctx.stroke();
+      stroke(a * .5, 6); ctx.beginPath(); for (const dx of [-26, 0, 26]) { ctx.moveTo(bx + dx, y0 - 150); ctx.lineTo(bx + dx, y0 - 66); } ctx.stroke();
+      ctx.beginPath(); rr(bx - 56, y0 - 62, 112, 36, 6); fill(.45); stroke(a * .9, 6); ctx.stroke();
+      for (const dx of [-30, 0, 30]) { starPath(bx + dx, y0 - 44, 11); ink(.95); }
+    }
+    if (name === 'party') {          // the party hat, kept on
+      ctx.beginPath(); ctx.moveTo(bx - 72, y0); ctx.lineTo(bx - 14, y0 - 160); ctx.lineTo(bx + 72, y0); ctx.closePath();
+      fill(); stroke(a * .9, 8); ctx.stroke();
+      ctx.beginPath(); ctx.moveTo(bx - 52, y0 - 55); ctx.lineTo(bx + 46, y0 - 40); ctx.moveTo(bx - 34, y0 - 108); ctx.lineTo(bx + 20, y0 - 98); ctx.stroke();
+      ctx.beginPath(); ctx.arc(bx - 14, y0 - 168, 14, 0, Math.PI * 2); ink();
+    }
   }
   function drawIcon(icon, x, y, a, col, t) {
     stroke(a, 5); ctx.fillStyle = col; ctx.globalAlpha = a;
@@ -492,6 +560,29 @@ export function createFace(canvas, opts = {}) {
       ctx.globalAlpha = skyA * (snow ? .55 + r1 * .35 : .28 + r1 * .2);
       if (snow) { ctx.beginPath(); ctx.arc(x, y, 1.6 + r1 * 2.6, 0, Math.PI * 2); ctx.fill(); }
       else { ctx.beginPath(); ctx.moveTo(x, y); ctx.lineTo(x - len * .15, y + len); ctx.stroke(); }
+    }
+    ctx.restore();
+  }
+
+  // Confetti or a snow flurry falling over everything for a few seconds.
+  const CONFETTI = ['#ff5d73', '#ffd166', '#06d6a0', '#4cc9f0', '#b388ff', '#ff9f43'];
+  function drawBursts(now, col) {
+    ctx.save();
+    ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+    for (const b of bursts) {
+      if (b.t0 === null) continue;
+      const el = (now - b.t0) / 1000, p = (now - b.t0) / b.dur, fade = Math.min(1, (1 - p) / .25, el / .3), snow = b.kind === 'snow';
+      ctx.shadowColor = snow ? col : 'transparent'; ctx.shadowBlur = snow ? 6 : 0;
+      for (let i = 0; i < 110; i++) {
+        const r1 = Math.abs((Math.sin(i * 12.9898) * 43758.5453) % 1), r2 = Math.abs((Math.sin(i * 78.233) * 12543.21) % 1), r3 = Math.abs((Math.sin(i * 39.425) * 24634.63) % 1);
+        const y = el * (snow ? 70 + r2 * 60 : 170 + r2 * 150) - r3 * H * .9 - 20;
+        if (y < -20 || y > H + 20) continue;
+        const x = r1 * W + Math.sin(el * (1 + r2 * 2) + i) * (snow ? 26 : 18);
+        ctx.globalAlpha = fade * (snow ? .6 + r1 * .35 : .9);
+        if (snow) { ctx.fillStyle = PROP_INK; ctx.beginPath(); ctx.arc(x, y, 2 + r2 * 3, 0, Math.PI * 2); ctx.fill(); continue; }
+        ctx.save(); ctx.translate(x, y); ctx.rotate(el * (2 + r1 * 5) + i); ctx.scale(1, Math.cos(el * (3 + r3 * 4) + i));
+        ctx.fillStyle = CONFETTI[i % CONFETTI.length]; ctx.fillRect(-8, -4, 16, 8); ctx.restore();
+      }
     }
     ctx.restore();
   }
@@ -604,6 +695,10 @@ export function createFace(canvas, opts = {}) {
     bubble.a += ((bubble.icon ? 1 : 0) - bubble.a) * pk;
     fly.a += ((fly.on ? 1 : 0) - fly.a) * pk;
     if (skyKind) skyShown = skyKind;
+    // A new outfit waits for the old one to fade out, so hats never overlap.
+    if (outfitShown !== outfitName && outfitA < .03) outfitShown = outfitName;
+    outfitA += ((outfitName && outfitShown === outfitName ? 1 : 0) - outfitA) * pk;
+    for (let i = bursts.length - 1; i >= 0; i--) { bursts[i].t0 ??= now; if (now - bursts[i].t0 > bursts[i].dur) bursts.splice(i, 1); } // starts on its first frame
     skyA += ((skyKind ? 1 : 0) - skyA) * (1 - Math.exp(-dt * 1.5));
     if (sign.text) sign.shown = sign.text;
     sign.a += ((sign.text ? 1 : 0) - sign.a) * pk;
@@ -674,6 +769,9 @@ export function createFace(canvas, opts = {}) {
     mouthOpen: v => { mouthHold = v === null || v === undefined ? null : Math.max(0, Math.min(1, v)); },
     hide: amount => { dropTgt = Math.max(0, Math.min(1, amount)); },
     sky: kind => { skyKind = SKIES.includes(kind) ? kind : null; }, // rain or snow falling; not cleared by reset()
+    outfit: name => { outfitName = OUTFITS.includes(name) ? name : null; }, // a holiday hat that stays on; not cleared by reset()
+    get wearing() { return outfitName; },  // the outfit on now (or null)
+    burst: (kind, ms = 5000) => { if (BURSTS.includes(kind)) bursts.push({ kind, t0: null, dur: ms }); }, // confetti or snow; not cleared by reset()
     sign: text => { sign.text = text ? String(text).slice(0, 80) : null; }, // banner above the face; not cleared by reset()
     // A clock floating above the face in the eye colour; the face peeks around it. Not cleared by reset().
     //   clock(true, { format: '24h', seconds: true }) shows it, clock(false) puts it away.

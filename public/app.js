@@ -12,6 +12,7 @@ import { isTestBuild, buildLabel } from './channel.js';
 import { cameraSupported, openCamera, snap, closeCamera } from './camera.js';
 import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
+import { HOLIDAYS, outfitFor, chooseOutfit, msToCountdown } from './holidays.js';
 // import { createSenses, sensesSupported, needsMotionPermission } from './senses.js'; // motion senses are off, see below
 
 const $ = id => document.getElementById(id);
@@ -441,7 +442,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
       headers: authHeaders(),
       body: JSON.stringify({
         stream: true, messages: history, image: image || undefined, journalRange: journalRange || undefined, turns: convTurns[convId], personality: persona()?.id, conversationId: convId, timezone,
-        activity, clock: face.clockOn || undefined, wordgame: wg.state(), onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
+        activity, clock: face.clockOn || undefined, outfit: face.wearing || undefined, wordgame: wg.state(), onboarding: store.get('rf_onboarded') === 'started', brain: store.get('rf_brain') || undefined,
       }),
     });
     if (res.status === 401) {
@@ -493,6 +494,11 @@ async function send(text, { image = null, journalRange = null } = {}) {
     if (reply.meditate && !priv && !dnd) { medPending = true; followUp = null; afterTalking(() => startMeditation(reply.meditate)); }
     if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
     if (reply.act) life.perform(reply.act);
+    // Holidays: an outfit asked for (or "none"), and a celebration puts its holiday's outfit on too.
+    if (reply.outfit) wearOutfit(reply.outfit === 'none' ? null : reply.outfit);
+    else if (HOLIDAYS[reply.act]) wearOutfit(HOLIDAYS[reply.act].outfit);
+    if (HOLIDAYS[reply.act]?.sound) sfx.play(HOLIDAYS[reply.act].sound);
+    if (reply.act === 'goodnight') { followUp = null; afterTalking(() => { if (!busy && !mic) { life.sleepNow(); face.prop('cap'); } }); }
     if (reply.sign) holdSign(reply.sign);
     if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
     if (reply.wordgame) setTimeout(() => wg.apply(reply.wordgame), 500);
@@ -524,10 +530,46 @@ async function send(text, { image = null, journalRange = null } = {}) {
 // moments.js says what's due (top of the hour, lunch, quitting time, Friday, Monday, midnight,
 // Valentine's, a windy day); Pip plays it only when free and awake, at most one per check.
 const convTurns = {};
-const freeForMoment = () => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() &&
-  !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && !life.asleep;
+// wakeOk: true for things worth waking a napping Pip for (the New Year's countdown).
+const freeForMoment = (wakeOk = false) => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() && !countingDown &&
+  !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && (wakeOk || !life.asleep);
 let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); } catch { return {}; } })();
+// ---------- holidays: outfits and the New Year's countdown ----------
+// The season's hat goes on by itself (holidays.js); asking Pip to wear something, or nothing, overrides
+// that until the season ends (or the end of the day outside a season). Stored per device.
+const OUTFIT_KEY = 'rf_outfit';
+const outfitChoice = () => { try { return JSON.parse(store.get(OUTFIT_KEY) || 'null'); } catch { return null; } };
+function applyOutfit() { face.outfit(outfitFor(new Date(), outfitChoice())); }
+function wearOutfit(name) { store.set(OUTFIT_KEY, JSON.stringify(chooseOutfit(new Date(), name))); applyOutfit(); }
+applyOutfit();
+window.wearOutfit = wearOutfit; // wearOutfit('santa') from the console
+
+// Ten seconds before midnight on Dec 31: a countdown on the sign, then confetti. Scheduled from the
+// 20-second moments check, so it only happens if Pip is open then.
+let countdownTimer = null, countingDown = false;
+function scheduleNewYear() {
+  const ms = msToCountdown(new Date(), 25000);
+  if (ms !== null && !countdownTimer) countdownTimer = setTimeout(newYearCountdown, ms);
+}
+async function newYearCountdown() {
+  countdownTimer = null;
+  if (!freeForMoment(true)) return;
+  countingDown = true; touch(); life.interact(); face.set('happy');
+  for (let n = 10; n >= 1; n--) {
+    if (!countingDown) return;
+    holdSign(String(n), 1500); sfx.play(n <= 3 ? 'ding' : 'ting'); face.fx(n <= 3 ? 'jolt' : 'nod');
+    await new Promise(r => setTimeout(r, 1000));
+  }
+  countingDown = false;
+  fired = markFired(fired, 'newyear', new Date()); // it's Jan 1 now: the morning "Happy New Year" moment is done
+  store.set('rf_moments', JSON.stringify(fired));
+  applyOutfit(); sfx.play('tada'); life.perform('newyear'); face.burst('confetti', 10000);
+  holdSign('Happy New Year!', 8000);
+}
+window.newYearCountdown = newYearCountdown; // try it from the console
+
 function checkMoments() {
+  applyOutfit(); scheduleNewYear();
   if (!freeForMoment()) return;
   const now = new Date(), id = dueMoments(now, fired, { weather: wx })[0];
   if (!id) return;
@@ -1419,7 +1461,7 @@ async function checkForUpdate() {
   if (updateWaiting) maybeReloadForUpdate();
 }
 function idleEnoughToReload() {
-  return !busy && !mic && !talking() && !cameraOn && !meditating() && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
+  return !busy && !mic && !talking() && !cameraOn && !meditating() && !countingDown && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
     !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
 }
 function maybeReloadForUpdate() {

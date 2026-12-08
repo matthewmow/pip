@@ -6,7 +6,7 @@
 //   const stop = sfx.loop('dance');   // loops: 'dance' music, 'buzz' for the fly
 //   sfx.stopAll();
 
-export const SOUNDS = ['hiccup', 'sneeze', 'pop', 'boop', 'boing', 'brr', 'yawn', 'swat', 'ting', 'page', 'horn', 'chime', 'ding', 'peek'];
+export const SOUNDS = ['hiccup', 'sneeze', 'pop', 'boop', 'boing', 'brr', 'yawn', 'swat', 'ting', 'page', 'horn', 'chime', 'ding', 'peek', 'jingle', 'tada'];
 
 export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () => {} } = {}) {
   let ctx = null, master = null;
@@ -94,6 +94,10 @@ export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () 
       }
     },
     ding: () => { tone({ f0: 1046, dur: 0.25, gain: 0.25 }); tone({ f0: 1568, at: 0.09, dur: 0.3, gain: 0.25 }); },
+    // sleigh bells: quick bright shakes in a little rhythm
+    jingle: () => { for (const [i, at] of [0, .16, .32, .56, .72].entries()) { noise({ at, dur: .12, gain: .22, type: 'highpass', f0: 6000 }); tone({ f0: 2093 + (i % 2) * 300, at, dur: .18, gain: .1 }); } },
+    // a little fanfare: two quick notes up to a held one
+    tada: () => { tone({ type: 'triangle', f0: 523, dur: .12, gain: .3 }); tone({ type: 'triangle', f0: 659, at: .12, dur: .12, gain: .3 }); tone({ type: 'triangle', f0: 784, at: .24, dur: .6, gain: .32, vibrato: 4 }); tone({ f0: 1046, at: .24, dur: .6, gain: .15 }); },
     peek: () => { tone({ f0: 500, f1: 900, dur: 0.12, gain: 0.3 }); tone({ f0: 700, f1: 1300, at: 0.13, dur: 0.14, gain: 0.3 }); },
   };
 
