@@ -1,9 +1,9 @@
 // holidays.js — Pip's holiday calendar: which holiday season it is, the outfit that goes with it, and
 // how long an outfit someone asked for stays on. Pure functions (tested in test/holidays.test.js).
 //
-// During a season Pip wears that holiday's hat on its own (the Santa hat all December). Asking Pip to
-// put an outfit on or take it off (Claude's "outfit" field, or a holiday act) overrides that: until the
-// season ends, or until the end of the day outside a season.
+// Pip only wears a hat when someone asks (Claude's "outfit" field) or celebrates a holiday (a holiday
+// act); it stays on until that season ends, or until the end of the day outside a season. Nothing goes on
+// by itself (Dec 9, 2026).
 
 const pad = n => String(n).padStart(2, '0');
 export const dayKey = d => `${d.getFullYear()}-${pad(d.getMonth() + 1)}-${pad(d.getDate())}`;
@@ -57,8 +57,7 @@ export function seasonEnd(date) {
 // What Pip should be wearing. choice: { name (outfit or null for "nothing"), until (dayKey) } or null.
 export function outfitFor(date, choice = null) {
   if (choice && typeof choice.until === 'string' && dayKey(date) <= choice.until) return choice.name || null;
-  const s = seasonFor(date);
-  return s ? HOLIDAYS[s].outfit : null;
+  return null;
 }
 
 // The choice to store when someone asks Pip to wear something (or nothing): it lasts to the end of the season.

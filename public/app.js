@@ -99,7 +99,8 @@ window.sfx = sfx;
   hook('gesture', kind => { if (kind === 'swat') setTimeout(() => sfx.play('swat'), 350); });
   hook('pose', name => {
     if (name === 'yawn') sfx.play('yawn');
-    if (name === 'dance') music ??= sfx.loop('dance'); else stopMusic();
+    // Pip's own dance groove, but never under a song (two tunes at once).
+    if (name === 'dance' && !singing()) music ??= sfx.loop('dance'); else stopMusic();
   });
   hook('prop', (name, on = true) => { if (name === 'partyhat' && on) sfx.play('horn'); });
   hook('fly', on => { if (on) buzz ??= sfx.loop('buzz'); else { buzz?.(); buzz = null; } });
@@ -543,10 +544,10 @@ let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); }
 // Pip dances (or sways, for a slow one), and the sign shows the title. No mic while it plays (singing()
 // is in wakeWanted); a tap anywhere stops it.
 function playSong(id) {
-  songPending = false;
   const s = SONGS[id];
-  if (!s || priv || dnd || stopSong) return;
-  life.stop(); hush(); followUp = null; touch();
+  if (!s || priv || dnd || stopSong) { songPending = false; return; }
+  songPending = true; // keeps singing() true while the face is set up, so no dance music starts
+  life.stop(); hush(); stopMusic(); sfx.stopAll(); followUp = null; touch();
   face.set('happy'); face.pose(s.mood === 'sway' ? 'cozy' : 'dance'); face.think('music');
   if (s.kind === 'christmas') face.burst('snow', 8000);
   holdSign(`♪ ${s.title} ♪`, 600000);
@@ -554,6 +555,7 @@ function playSong(id) {
   stopSong = sfx.song(parseScore(s.score), {
     bpm: s.bpm,
     onNote: (f, sec) => {
+      songPending = false;
       clearTimeout(shut);
       face.mouthOpen(f ? .45 + Math.random() * .4 : 0);
       if (f) shut = setTimeout(() => face.mouthOpen(.12), Math.min(400, sec * 700));
@@ -573,8 +575,8 @@ window.playSong = playSong; // playSong('jinglebells') from the console
 addEventListener('pointerdown', ev => { if (!stopSong) return; ev.stopPropagation(); ev.preventDefault(); endSong(); }, { capture: true });
 
 // ---------- holidays: outfits and the New Year's countdown ----------
-// The season's hat goes on by itself (holidays.js); asking Pip to wear something, or nothing, overrides
-// that until the season ends (or the end of the day outside a season). Stored per device.
+// Pip only wears a hat when asked (express "outfit") or when celebrating a holiday (a holiday act); it
+// stays on until that holiday's season ends (or the end of the day outside one). Stored per device.
 const OUTFIT_KEY = 'rf_outfit';
 const outfitChoice = () => { try { return JSON.parse(store.get(OUTFIT_KEY) || 'null'); } catch { return null; } };
 function applyOutfit() { face.outfit(outfitFor(new Date(), outfitChoice())); }
@@ -599,15 +601,14 @@ async function newYearCountdown() {
     await new Promise(r => setTimeout(r, 1000));
   }
   countingDown = false;
-  fired = markFired(fired, 'newyear', new Date()); // it's Jan 1 now: the morning "Happy New Year" moment is done
-  store.set('rf_moments', JSON.stringify(fired));
   applyOutfit(); sfx.play('tada'); life.perform('newyear'); face.burst('confetti', 10000);
   holdSign('Happy New Year!', 8000);
 }
 window.newYearCountdown = newYearCountdown; // try it from the console
 
 function checkMoments() {
-  applyOutfit(); scheduleNewYear();
+  applyOutfit(); // drops a hat once its season is over
+  // scheduleNewYear(); // off (Dec 9): no holiday surprises unless asked; newYearCountdown() still works
   if (!freeForMoment()) return;
   const now = new Date(), id = dueMoments(now, fired, { weather: wx })[0];
   if (!id) return;

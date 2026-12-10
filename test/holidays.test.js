@@ -31,14 +31,14 @@ test('seasons: Christmas all December, Halloween week, Thanksgiving week, New Ye
   assert.equal(seasonEnd(at(2026, 5, 5)), '2026-05-05');
 });
 
-test('the season puts its hat on; asking overrides it until the season (or the day) is over', () => {
+test('no hat unless asked; a hat that was asked for lasts until the season (or the day) is over', () => {
   const dec7 = at(2026, 12, 7);
-  assert.equal(outfitFor(dec7), 'santa');
+  assert.equal(outfitFor(dec7), null, 'nothing goes on by itself, even in December');
   assert.equal(outfitFor(at(2026, 5, 5)), null);
   const off = chooseOutfit(dec7, null);
   assert.deepEqual(off, { name: null, until: '2026-12-26' });
   assert.equal(outfitFor(at(2026, 12, 20), off), null, 'taken off stays off for the season');
-  assert.equal(outfitFor(at(2026, 12, 31), off), 'party', 'and New Year brings its own hat');
+  assert.equal(outfitFor(at(2026, 12, 31), off), null);
   const antlers = chooseOutfit(dec7, 'antlers');
   assert.equal(outfitFor(at(2026, 12, 15), antlers), 'antlers');
   const july = chooseOutfit(at(2026, 7, 20, 9), 'santa');
@@ -54,13 +54,10 @@ test('the New Year countdown starts ten seconds before midnight on Dec 31 only',
   assert.equal(msToCountdown(at(2026, 12, 30, 23, 59, 45), 25000), null);
 });
 
-test('holiday moments fire on the day; "Tomorrow already?" gives way on New Year', () => {
-  assert.ok(dueMoments(at(2026, 12, 25, 9)).includes('christmas'));
-  assert.ok(dueMoments(at(2026, 12, 24, 19)).includes('christmaseve'));
-  assert.ok(dueMoments(at(2026, 11, 26, 11)).includes('thanksgiving'));
-  assert.ok(!dueMoments(at(2026, 11, 19, 11)).includes('thanksgiving'));
-  const nyMidnight = dueMoments(at(2027, 1, 1, 0, 5));
-  assert.ok(nyMidnight.includes('newyear') && !nyMidnight.includes('midnight'));
+test('no holiday moments by themselves; "Tomorrow already?" still skips New Year', () => {
+  for (const d of [at(2026, 12, 25, 9), at(2026, 12, 24, 19), at(2026, 11, 26, 11), at(2026, 10, 31, 16), at(2027, 1, 1, 9)])
+    assert.ok(!dueMoments(d).some(id => ['christmas', 'christmaseve', 'thanksgiving', 'halloween', 'newyear'].includes(id)));
+  assert.ok(!dueMoments(at(2027, 1, 1, 0, 5)).includes('midnight'));
   assert.ok(dueMoments(at(2027, 1, 2, 0, 5)).includes('midnight'));
 });
 

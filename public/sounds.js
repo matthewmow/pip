@@ -130,8 +130,8 @@ export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () 
     },
   };
 
-  // A song from songs.js: notes is [[frequency or 0 for a rest, beats], ...]. A square lead over a
-  // triangle and a soft octave below, chiptune style. Plays even with sound effects off (it was asked
+  // A song from songs.js: notes is [[frequency or 0 for a rest, beats], ...]. One voice, one note at a
+  // time (a soft triangle, like an old game console's melody channel), with a short gap between notes. Plays even with sound effects off (it was asked
   // for). Returns stop(); onNote(freq, seconds) fires as each note starts, onEnd(finished) once.
   function song(notes, { bpm = 120, onNote = () => {}, onEnd = () => {} } = {}) {
     const beat = 60 / bpm;
@@ -142,11 +142,7 @@ export function createSounds({ allowed = () => true, volume = 0.35, onPlay = () 
       if (i >= notes.length) { stopped = true; onEnd(true); return; }
       const [f, beats] = notes[i++], dur = beats * beat;
       if (f && ctx) {
-        try {
-          tone({ type: 'square', f0: f, dur: dur * .9, gain: .06, attack: .01 });
-          tone({ type: 'triangle', f0: f, dur: dur * .95, gain: .24, attack: .01 });
-          tone({ type: 'triangle', f0: f / 2, dur: dur * .9, gain: .1, attack: .02 });
-        } catch { /* audio hiccup of its own */ }
+        try { tone({ type: 'triangle', f0: f, dur: Math.max(.08, dur * .85), gain: .4, attack: .015 }); } catch { /* audio hiccup of its own */ }
       }
       onNote(f, dur);
       timer = setTimeout(step, dur * 1000);
