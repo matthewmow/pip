@@ -38,6 +38,7 @@ export async function addMember(db, email, name = '', now = Date.now()) {
 }
 
 // Remove someone's access, and (by default) everything their Pip knew about them.
+// A new table with a user_id column must be added to this list (a test checks).
 export async function removeMember(db, email, { forget = true } = {}) {
   const e = cleanEmail(email);
   const stmts = [db.prepare('DELETE FROM members WHERE email = ?').bind(e)];
@@ -51,6 +52,8 @@ export async function removeMember(db, email, { forget = true } = {}) {
       db.prepare('DELETE FROM push_subscriptions WHERE user_id = ?').bind(e),
       db.prepare('DELETE FROM presence WHERE user_id = ?').bind(e),
       db.prepare('DELETE FROM diary WHERE user_id = ?').bind(e),
+      db.prepare('DELETE FROM journal WHERE user_id = ?').bind(e),
+      db.prepare('DELETE FROM usage WHERE user_id = ?').bind(e),
     );
   }
   await db.batch(stmts);

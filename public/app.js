@@ -1,5 +1,6 @@
 // app.js — wires the face to the chat box and the Worker's /api/chat.
 import { barTucked, easeToward } from './layout.js';
+import * as rules from './activity.js';
 import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
@@ -14,7 +15,6 @@ import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
 import { HOLIDAYS, outfitFor, chooseOutfit, msToCountdown } from './holidays.js';
 import { SONGS, parseScore } from './songs.js';
-// import { createSenses, sensesSupported, needsMotionPermission } from './senses.js'; // motion senses are off, see below
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -40,6 +40,18 @@ let stopSong = null, songPending = false; // a song playing (see playSong)
 const singing = () => songPending || !!stopSong;
 let gameOn = false, videoOn = false, wx = null; // a game or video on screen; the weather outside
 let synced = false;            // true once the server's settings have loaded
+
+// What Pip is in the middle of right now. Every "may I…?" check (idle life, moments, the wake word,
+// updates) reads this through the rules in activity.js, so a new feature adds its flag HERE, once.
+// (Only call it from timers and event handlers: some of these are declared further down the file.)
+const snapshot = () => ({
+  doing: { chatting: busy, hearing: !!mic, talking: talking(), camera: cameraOn, meditating: meditating(), singing: singing(), countdown: countingDown, ringing: !!ringing, waking: pendingWake, game: gameOn, video: videoOn, settings: !$('settings').classList.contains('hidden') },
+  quiet: dnd || priv,
+  visible: document.visibilityState === 'visible',
+  asleep: life.asleep, focusing, wakeOn,
+  typing: !!$('msg').value || document.activeElement === $('msg'),
+  sinceTouch: Date.now() - lastTouch,
+});
 let account = { mode: 'open', email: null, owner: true, name: '' };
 let notInvited = false;
 
@@ -88,10 +100,11 @@ const sfx = createSounds({
 });
 window.sfx = sfx;
 // The face doesn't know about sound; hook its building blocks so every behaviour gets sound for free.
+let stopMusic = () => {}; // set below; playSong() needs it too
 {
   const hook = (name, after) => { const orig = face[name]; face[name] = (...a) => { const r = orig(...a); try { after(...a); } catch { /* never break the face for a sound */ } return r; }; };
   let music = null, buzz = null, gumTimer = null;
-  const stopMusic = () => { music?.(); music = null; };
+  stopMusic = () => { music?.(); music = null; };
   hook('fx', n => sfx.play({ hiccup: 'hiccup', sneeze: 'sneeze', jolt: 'boing', shiver: 'brr' }[n]));
   hook('gum', () => { clearTimeout(gumTimer); gumTimer = setTimeout(() => sfx.play('pop'), 2600 * 0.85); });
   hook('wink', () => sfx.play('ting'));
@@ -114,7 +127,7 @@ addEventListener('keydown', () => sfx.unlock(), { capture: true });
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
   speed: lifeSpeed,
-  isBusy: () => busy || !!mic || talking() || cameraOn || meditating() || singing() || pendingWake || !!ringing || focusing || dnd || priv || gameOn || videoOn || !$('settings').classList.contains('hidden'),
+  isBusy: () => rules.lifeBusy(snapshot()),
   weather: () => wx,
 });
 window.life = life; // life.perform('dance') from the console
@@ -375,7 +388,7 @@ setInterval(() => {
 const NUDGES = ['Quick stretch break? Reach for the ceiling!', 'Hey, how about a sip of water?', 'Stand up and shake it out for a second!',
   'Eyes off the screen for twenty seconds. Look at something far away!', 'Roll those shoulders. You\'ve been at it a while!'];
 setInterval(() => {
-  if (store.get('rf_nudges') !== 'on' || document.visibilityState !== 'visible' || busy || mic || ringing || focusing || pendingWake || dnd || priv) return;
+  if (store.get('rf_nudges') !== 'on' || focusing || !freeForMoment(true)) return; // may wake a napping Pip, but never over a chat, game, video, song or meditation
   const d = new Date(), h = d.getHours();
   if (d.getDay() === 0 || d.getDay() === 6 || h < 9 || h >= 18) return;
   if (Date.now() - (Number(store.get('rf_lastnudge')) || 0) < 75 * 60000) return;
@@ -425,17 +438,15 @@ async function send(text, { image = null, journalRange = null } = {}) {
   face.set('thinking');
 
   const speaking = voiceOn(), splitter = voice.sentenceSplitter();
-  let speaker = null, said = '', voiced = false;
-  voice.takeTrace(); // start this reply's sound trace fresh (sendDiag reports it)
-  const sentAt = Date.now(), via = lastViaVoice ? 'voice' : 'typed';
+  let speaker = null, said = '';
   const speak = sentence => {
     if (!speaking || !sentence?.trim()) return;
     speaker ??= voice.createSpeaker({
       voice: store.get('rf_voice'),
       ...persona()?.voice, // rate and pitch to suit the personality
-      onStart: () => { voiced = true; face.speak(true); },
+      onStart: () => face.speak(true),
       onPause: () => face.speak(false), // quiet while a search runs
-      onEnd: () => { face.speak(false); settleLater(); sendDiag({ via, ms: Date.now() - sentAt, voiced, said: said.slice(0, 50) }); },
+      onEnd: () => { face.speak(false); settleLater(); },
     });
     speaker.push(sentence);
   };
@@ -536,8 +547,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
 // Valentine's, a windy day); Pip plays it only when free and awake, at most one per check.
 const convTurns = {};
 // wakeOk: true for things worth waking a napping Pip for (the New Year's countdown).
-const freeForMoment = (wakeOk = false) => !priv && !dnd && document.visibilityState === 'visible' && !busy && !mic && !talking() && !cameraOn && !meditating() && !singing() && !countingDown &&
-  !gameOn && !videoOn && !ringing && !pendingWake && sheet.classList.contains('hidden') && (wakeOk || !life.asleep);
+const freeForMoment = (wakeOk = false) => rules.freeForMoment(snapshot(), wakeOk);
 let fired = (() => { try { return JSON.parse(store.get('rf_moments') || '{}'); } catch { return {}; } })();
 // ---------- songs: carols and Happy Birthday, played on the device ----------
 // Claude picks one (express "song"); it starts once Pip stops talking. The mouth opens on each note,
@@ -765,15 +775,6 @@ $('camClose').onclick = () => { endCamera(); face.set('neutral'); showCaption('O
 $('camBtn').hidden = !cameraSupported();
 $('camBtn').onclick = () => { voice.unlock(); if (!busy && !mic) lookWithCamera({ text: 'Look at this! What do you see?', tapped: true }); };
 
-// Device test pass: after each spoken reply, send what the audio did to the Worker log
-// (`npm run tail`), so a silent reply on the phone can be explained without a console.
-// Turn off with localStorage rf_diag = 'off'.
-function sendDiag(info) {
-  if (store.get('rf_diag') === 'off') return;
-  const body = { ...info, wake: wake.state, mic: !!mic, vis: document.visibilityState, check: voice.soundCheck(), trace: voice.takeTrace() };
-  fetch('/api/diag', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body), keepalive: true }).catch(() => {});
-}
-
 $('chat').addEventListener('submit', ev => {
   ev.preventDefault();
   const input = $('msg'), text = input.value;
@@ -945,10 +946,7 @@ function paintWake() {
     : { listening: 'Listening for “Hey Pip”', loading: 'Getting my ears ready…', armed: 'Tap me once and I\'ll start listening', paused: 'Wake word paused', error: 'Wake word unavailable' }[wake.state] || 'Wake word';
 }
 
-function wakeWanted() {
-  return wakeOn && !priv && !dnd && !mic && !busy && !talking() && !cameraOn && !meditating() && !singing() && !ringing && !pendingWake &&
-    document.visibilityState === 'visible' && sheet.classList.contains('hidden');
-}
+const wakeWanted = () => rules.wakeWanted(snapshot());
 // Keep the listener in step with what Pip is doing.
 // Follow-ups: after Pip answers, listen briefly for what you say next, so a conversation doesn't need
 // "Hey Pip" every time. Claude says whether it expects an answer (expect_reply). A cap stops a noisy
@@ -975,6 +973,7 @@ function armForGame() {
   gameWaitUntil = Date.now() + GAME_WAIT_MS;
 }
 const followUpOn = () => (store.get('rf_followup') || (profile() === 'work' ? 'off' : 'on')) !== 'off';
+window.voice = voice; // voice.takeTrace() and voice.soundCheck() from the console
 window.followInfo = () => ({ ...followInfo, pending: followUp, chain: followChain });
 let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
 setInterval(() => {
@@ -1021,7 +1020,7 @@ function heardWake() {
 
 // A loud bang nearby: a little startle (on-device, no AI).
 function startle() {
-  if (busy || mic || priv || dnd || talking() || cameraOn || ringing) return;
+  if (!rules.mayStartle(snapshot())) return;
   touch();
   face.play([{ name: 'surprised', dur: .7 }, { name: 'curious', dur: 1.2 }]);
   face.fx('jolt');
@@ -1263,10 +1262,8 @@ function fillSheet() {
   speakReplies.checked = store.get('rf_speak') !== 'off';
   $('nudges').checked = store.get('rf_nudges') === 'on';
   $('sounds').checked = store.get('rf_sounds') !== 'off';
-  // $('senses').checked = sensesWanted(); // motion senses are off
   $('followup').checked = followUpOn();
   $('followupField').hidden = !voice.canListen;
-  // $('sensesField').hidden = !sensesSupported(); // motion senses are off
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -1302,7 +1299,6 @@ $('settingsForm').addEventListener('submit', async ev => {
 for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
   ['followup', on => { store.set('rf_followup', on ? 'on' : 'off'); if (!on) followUp = null; }],
-  // motion senses are off: ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
 ]) {
@@ -1444,7 +1440,7 @@ fsBtn.onclick = async () => {
 
 // Keyboard shortcuts, but never while typing.
 addEventListener('keydown', ev => {
-  if (!testTools() || ev.target.closest('input, textarea, select, #micBtn')) return;
+  if (!testTools() || ev.target.closest?.('input, textarea, select, #micBtn')) return;
   if (ev.key === ' ') { ev.preventDefault(); speakBtn.click(); return; }
   const i = ev.key === '0' ? 9 : parseInt(ev.key, 10) - 1;
   if (i >= 0 && i < EMOTIONS.length) { stopAuto(); face.set(EMOTIONS[i]); }
@@ -1499,10 +1495,7 @@ async function checkForUpdate() {
   } catch { /* offline: try later */ }
   if (updateWaiting) maybeReloadForUpdate();
 }
-function idleEnoughToReload() {
-  return !busy && !mic && !talking() && !cameraOn && !meditating() && !singing() && !countingDown && !ringing && !pendingWake && !gameOn && !videoOn && sheet.classList.contains('hidden') &&
-    !$('msg').value && document.activeElement !== $('msg') && Date.now() - lastTouch > 45000;
-}
+const idleEnoughToReload = () => rules.idleEnoughToReload(snapshot());
 function maybeReloadForUpdate() {
   if (!updateWaiting || reloadingForUpdate || !idleEnoughToReload()) return;
   reloadingForUpdate = true;
@@ -1538,93 +1531,11 @@ function applyClock({ show, format, seconds }) {
 try { const saved = JSON.parse(store.get(CLOCK_KEY) || 'null'); if (saved) face.clock(true, saved); } catch { /* ignore a bad value */ }
 window.applyClock = applyClock; // applyClock({ show: true, seconds: true }) from the console
 
-// ---------- senses: picked up, shaken, tilted, plugged in, low battery, lights out ----------
-// Motion senses are switched off (Dec 7, 2026): too hit or miss, and not every device has them (iPad).
-// The code is kept, commented out, along with public/senses.js and its tests, in case we come back to it.
-/*
-// The phone's own sensors (senses.js), so no Claude calls and no cost. On by default; one switch in
-// settings turns it off. iPhones ask once, the first time you tap Pip.
-const senses = createSenses({ emit: (kind, value) => feel(kind, value) });
-let sleptInDark = false, lastFelt = 0;
-const sensesWanted = () => store.get('rf_senses') !== 'off';
-const FELT = {
-  pickup: ['Whoa!', 'Up we go!', 'Wheee!', 'Hello up there!'],
-  shake: ['Dizzy!', 'Whoa, whoa, whoa!', 'Easy!', 'Hey, my eyes!'],
-  putdown: ['Phew.', 'Thanks!', 'Ahh, solid ground.'],
-};
-const pickOne = list => list[Math.floor(Math.random() * list.length)];
-function feel(kind, value) {
-  // Things are only felt when Pip isn't busy with something else (a chat, a game, a video, busy or privacy mode).
-  if (!sensesWanted() || priv || dnd || document.visibilityState !== 'visible' || busy || mic || talking() || cameraOn || meditating() || gameOn || videoOn || ringing || !sheet.classList.contains('hidden')) return;
-  const hour = new Date().getHours(), awake = (hour >= 7 && hour < 22) || Date.now() - lastTouch < 120000;
-  const wasAsleep = life.asleep;
-  switch (kind) {
-    case 'tilt':
-      if (!wasAsleep) face.look(value, .1, 600); // the eyes slide downhill
-      return;
-    case 'pickup':
-      if (!awake && wasAsleep) return;
-      lastFelt = Date.now(); heldActivity = 'being picked up';
-      life.interact(); face.fx('jolt');
-      if (wasAsleep) { face.play([{ name: 'surprised', dur: .5 }, { name: 'grumpy', dur: 2.2 }]); holdSign('Hey! I was napping!', 3500); }
-      else { face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 2 }]); holdSign(pickOne(FELT.pickup), 2500); }
-      return;
-    case 'putdown':
-      if (value < 3000 || !awake) return;
-      lastFelt = Date.now(); life.interact();
-      if (Math.random() < .6) { face.fx('nod'); holdSign(pickOne(FELT.putdown), 2200); }
-      return;
-    case 'shake': {
-      if (!awake && wasAsleep) return;
-      const again = Date.now() - lastFelt < 25000;
-      lastFelt = Date.now(); heldActivity = 'being shaken around'; life.interact();
-      face.fx('shake');
-      face.play(again ? [{ name: 'surprised', dur: .4 }, { name: 'grumpy', dur: 3 }] : [{ name: 'surprised', dur: .5 }, { name: 'sad', dur: 1.5 }]);
-      holdSign(again ? 'OKAY. STOP.' : pickOne(FELT.shake), 3000);
-      return;
-    }
-    case 'plugged':
-      lastFelt = Date.now(); face.play([{ name: 'happy', dur: 2.2 }]); face.fx('nod'); holdSign('Ahh, power!', 2500); return;
-    case 'unplugged':
-      face.play([{ name: 'curious', dur: 2 }]); holdSign('Unplugged?', 2200); return;
-    case 'low':
-      face.play([{ name: 'sad', dur: 3 }]); holdSign('Battery low…', 4000); return;
-    case 'critical':
-      face.play([{ name: 'sad', dur: 4 }]); face.fx('shiver'); holdSign('Please charge me!', 5000); return;
-    case 'full':
-      face.play([{ name: 'happy', dur: 2.5 }]); holdSign('Fully charged!', 3000); return;
-    case 'dark':
-      if (!wasAsleep) { sleptInDark = true; life.sleepNow(); }
-      return;
-    case 'light':
-      if (sleptInDark) { sleptInDark = false; life.interact(); face.play([{ name: 'surprised', dur: .5 }, { name: 'happy', dur: 1.5 }]); holdSign('Good morning!', 3000); }
-      return;
-  }
-}
-// iPhones only share motion after a tap, so the first tap on Pip asks (once).
-async function startSenses(ask = false) {
-  if (!sensesWanted() || !sensesSupported()) return;
-  const st = await senses.start({ ask });
-  if (st.needsTap) {
-    const once = () => {
-      // One permission prompt per tap: if the wake word is still waiting for a tap to open the
-      // microphone with, let it have this one and ask about motion on the next.
-      if (wakeOn && (wake.state === 'armed' || wake.state === 'loading')) { addEventListener('click', once, { capture: true, once: true }); return; }
-      senses.stop(); startSenses(true);
-    };
-    addEventListener('click', once, { capture: true, once: true });
-  }
-}
-function stopSenses() { senses.stop(); }
-window.feel = feel; // feel('shake') from the console
-*/
-
 // ---------- wake-up ----------
 paintChips(face.current);
 paintModes();
 paintWake();
 settingsReady.then(() => {
-  // startSenses(); // motion senses are off
   if (wakeOn) { wake.arm(); paintWake(); } // the first tap opens the mic; iOS refuses it on load
   if (priv) { life.sleepNow(); return; }
   if (dnd) face.prop('headphones', true);

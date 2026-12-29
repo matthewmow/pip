@@ -1,31 +1,13 @@
 // Reminders, timers, the push cron and VAPID signing. D1 is Node's SQLite with the real migrations.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { makeDB } from './helpers/db.js';
 import worker, { parseReply } from '../src/worker.js';
 import {
   zonedToUtc, resolveDue, cleanRequests, applyRequests, listReminders, pushDue, checkIn, vapidKeys, vapidHeader,
   remindersPrompt, localLabel,
 } from '../src/reminders.js';
 
-const plain = r => (r ? { ...r } : null);
-class Stmt {
-  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
-  bind(...args) { this.args = args; return this; }
-  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(plain) }; }
-  async first() { return plain(this.db.prepare(this.sql).get(...this.args)); }
-  async run() { this.db.prepare(this.sql).run(...this.args); return { success: true }; }
-  exec() { return /^\s*select|returning/i.test(this.sql) ? this.all() : this.run().then(() => ({ results: [] })); }
-}
-async function makeDB() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  return {
-    prepare: sql => new Stmt(db, sql),
-    async batch(stmts) { db.exec('BEGIN'); try { const o = []; for (const s of stmts) o.push(await s.exec()); db.exec('COMMIT'); return o; } catch (e) { db.exec('ROLLBACK'); throw e; } },
-  };
-}
 const env = extra => ({ ASSETS: { fetch: async () => new Response('face') }, ...extra });
 const call = (method, path, body) => new Request('http://local' + path, { method, headers: { 'content-type': 'application/json' }, body: body ? JSON.stringify(body) : undefined });
 

@@ -86,7 +86,7 @@ export function audioMode(mode) {
 
 // ---------- sound trace ----------
 // What the audio did, step by step, so a silent reply on the phone can be explained afterwards
-// (app.js sends it to the Worker log). Small and in memory only.
+// (voice.takeTrace() from the browser console). Small and in memory only.
 const trace = [];
 function note(what, extra) {
   trace.push({ ms: Date.now() % 1e6, what, ctx: actx?.state || 'none', session: globalThis.navigator?.audioSession?.type || 'none', ...extra });

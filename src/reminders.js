@@ -182,8 +182,10 @@ export async function saveSubscription(db, uid, endpoint, now = Date.now()) {
   await db.prepare('INSERT OR REPLACE INTO push_subscriptions (endpoint, created_at, user_id) VALUES (?, ?, ?)').bind(endpoint, now, uid).run();
   return true;
 }
-export async function removeSubscription(db, endpoint) {
-  await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
+// uid: only that person's subscription (a request from a browser). Without it, whoever's it is (an expired one).
+export async function removeSubscription(db, endpoint, uid = null) {
+  if (uid) await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ? AND user_id = ?').bind(endpoint, uid).run();
+  else await db.prepare('DELETE FROM push_subscriptions WHERE endpoint = ?').bind(endpoint).run();
 }
 
 // Ping every device this person subscribed. Expired subscriptions (404/410) are removed. Returns how many got it.
@@ -223,6 +225,16 @@ export async function pushDue(db, subject, now = Date.now()) {
     pushed += await pushAll(db, uid, subject);
   }
   return { due: results.length, pushed };
+}
+
+// Housekeeping, once a day from the cron: rows nobody will look at again. Conversations, facts,
+// the diary and the journal are never touched here.
+export async function tidyUp(db, now = Date.now()) {
+  await db.batch([
+    db.prepare('DELETE FROM presence WHERE last_seen < ?').bind(now - 7 * DAY),
+    db.prepare('DELETE FROM usage WHERE day < ?').bind(new Date(now - 60 * DAY).toISOString().slice(0, 10)),
+    db.prepare('DELETE FROM reminders WHERE (done_at IS NOT NULL AND done_at < ?1) OR due_at < ?1').bind(now - 30 * DAY),
+  ]);
 }
 
 // What the service worker shows after a push: this person's reminders fired in the last 15 minutes and not dismissed.

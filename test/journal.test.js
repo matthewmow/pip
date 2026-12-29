@@ -1,28 +1,12 @@
 // The personal journal and the guided meditation.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { makeDB } from './helpers/db.js';
 import worker, { parseReply } from '../src/worker.js';
 import { addJournal, listJournal, deleteJournal, journalSummary, journalRange, journalPrompt, MAX_ENTRY_CHARS } from '../src/journal.js';
 import { cleanMeditation, speakSeconds, MAX_MINUTES } from '../src/meditation.js';
 import { createMeditation } from '../public/meditation.js';
 
-// A D1 lookalike over node:sqlite (with run() meta, like D1).
-const plain = r => (r ? { ...r } : null);
-class Stmt {
-  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
-  bind(...args) { this.args = args; return this; }
-  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(plain) }; }
-  async first() { return plain(this.db.prepare(this.sql).get(...this.args)); }
-  async run() { const r = this.db.prepare(this.sql).run(...this.args); return { success: true, meta: { changes: Number(r.changes), last_row_id: Number(r.lastInsertRowid) } }; }
-  exec() { return /^\s*select/i.test(this.sql) ? this.all() : this.run(); }
-}
-async function makeDB() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  return { prepare: sql => new Stmt(db, sql), async batch(stmts) { const out = []; for (const s of stmts) out.push(await s.exec()); return out; } };
-}
 
 const DAY = 86400000, NOW = Date.parse('2026-12-07T20:00:00Z');
 
