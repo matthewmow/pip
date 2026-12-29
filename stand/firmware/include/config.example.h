@@ -24,6 +24,11 @@
 #define PAN_INVERT false
 #define TILT_INVERT false
 
+// How far each servo turns in total, from its listing: 180 for most, 270 for some pan servos.
+// If the head turns half as far again as it should, this is why.
+#define PAN_RANGE 180
+#define TILT_RANGE 180
+
 // How far it may go from centre, and how fast. Gentle on purpose: the phone is held by magnets.
 #define PAN_LIMIT 35
 #define TILT_UP_LIMIT 12

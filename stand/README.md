@@ -15,7 +15,7 @@ Both ends connect out to Cloudflare, so the phone and the stand don't need to be
 | Part | Notes |
 |---|---|
 | ESP32-S3-DevKitC-1 (N8R8) | Any ESP32-S3-DevKitC-1 works |
-| Metal pan-tilt bracket with 2 × MG996R servos | Sized for a phone's weight; the small MG90S brackets aren't |
+| Metal pan-tilt kit with two standard-size servos (MG996R, or a 20-25 kg kit such as Yahboom's 2-DOF) | The mini kits with SG90 or MG90S servos are too light for a phone. They must be ordinary PWM servos that run on 5 V. If one turns 270°, set its `RANGE` in `config.h` |
 | 5 V supply for the servos, 5 A or more | Never power the servos from the ESP32 |
 | 1000 µF capacitor, 10 V or more | Across the servo supply, stripe to minus |
 | MagSafe mount with a 1/4"-20 thread that holds the phone sideways, such as the [Ulanzi MagLock](https://www.ulanzi.com/products/maglock-cold-shoe-phone-mount) | Use the phone bare or in a MagSafe case. Set the arm as low as it goes: a tall arm wobbles more, and its hinge relies on friction |

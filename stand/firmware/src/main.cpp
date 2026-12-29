@@ -22,14 +22,14 @@ static WebSocketsClient ws;
 static SemaphoreHandle_t headLock; // moves arrive on one task and play on another
 static Motion head({PAN_LIMIT, TILT_UP_LIMIT, TILT_DOWN_LIMIT, MAX_DEG_PER_SEC});
 
-// 50 Hz, 14 bits: 1000-2000 us is the 90 degrees around a servo's centre.
-static void servo(uint8_t pin, float deg) {
-  const float us = constrain(1500 + deg * 1000 / 90, 700, 2300);
+// 50 Hz, 14 bits. 500-2500 us covers a servo's whole range (180 or 270 degrees), centred on 1500.
+static void servo(uint8_t pin, float deg, float range) {
+  const float us = constrain(1500 + deg * 2000 / range, 700, 2300);
   ledcWrite(pin, (uint32_t)(us * 16384 / 20000));
 }
 static void aim() {
-  servo(PAN_PIN, PAN_TRIM + (PAN_INVERT ? -head.pan : head.pan));
-  servo(TILT_PIN, TILT_TRIM + (TILT_INVERT ? -head.tilt : head.tilt));
+  servo(PAN_PIN, PAN_TRIM + (PAN_INVERT ? -head.pan : head.pan), PAN_RANGE);
+  servo(TILT_PIN, TILT_TRIM + (TILT_INVERT ? -head.tilt : head.tilt), TILT_RANGE);
 }
 
 static void onMessage(uint8_t* data, size_t len) {
