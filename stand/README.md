@@ -18,7 +18,7 @@ Both ends connect out to Cloudflare, so the phone and the stand don't need to be
 | Metal pan-tilt bracket with 2 × MG996R servos | Sized for a phone's weight; the small MG90S brackets aren't |
 | 5 V supply for the servos, 5 A or more | Never power the servos from the ESP32 |
 | 1000 µF capacitor, 10 V or more | Across the servo supply, stripe to minus |
-| MagSafe tripod mount with a 1/4"-20 thread, for landscape | Use the phone bare or in a MagSafe case |
+| MagSafe mount with a 1/4"-20 thread that holds the phone sideways, such as the [Ulanzi MagLock](https://www.ulanzi.com/products/maglock-cold-shoe-phone-mount) | Use the phone bare or in a MagSafe case. Set the arm as low as it goes: a tall arm wobbles more, and its hinge relies on friction |
 | 1/4"-20 bolt, jumper wires, USB data cable | The bracket may need a hole drilled out for the bolt |
 | A heavy or clamped base | Stops it tipping when the phone turns |
 
