@@ -1,12 +1,16 @@
 // app.js — wires the face to the chat box and the Worker's /api/chat.
 import { barTucked, easeToward } from './layout.js';
 import * as rules from './activity.js';
+import { store, session } from './storage.js';
 import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
-import { createReminders, enablePush, disablePush, pushState, pushSupported } from './reminders.js';
+import { createReminders } from './reminders.js';
 import { createWake, wakeSupported } from './wake.js';
 import { createSounds } from './sounds.js';
+import { hookSounds } from './sound-hooks.js';
+import { createTray } from './tray.js';
+import { setUpNotifications, setUpPeople } from './settings-panels.js';
 import { createTicTacToe } from './games.js';
 import { createWordGames } from './wordgames.js';
 import { isTestBuild, buildLabel } from './channel.js';
@@ -23,10 +27,6 @@ const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
 // Synced settings live in the Worker's database so every device gets the same Pip; this
 // browser keeps a copy so the page starts right away. Device-only: the access token and
 // which of this device's own voices to fall back to (rf_voice).
-const store = {
-  get(k) { try { return localStorage.getItem(k) || ''; } catch { return ''; } },
-  set(k, v) { try { v ? localStorage.setItem(k, v) : localStorage.removeItem(k); } catch { /* storage unavailable */ } },
-};
 // synced key -> local key. Local '' means "default" (absent on the server).
 const SYNCED = { personality: 'rf_persona', color: 'rf_color', speak: 'rf_speak', voice: 'rf_voicemode', onboarded: 'rf_onboarded', nudges: 'rf_nudges', brain: 'rf_brain', sounds: 'rf_sounds' };
 // Home or work: chosen per device. The Worker keeps memory, reminders and some settings per profile.
@@ -79,9 +79,10 @@ function sideInset() {
   return { left: sideNow < .5 ? 0 : sideNow, right: 0 }; // exactly 0 when idle, so portrait is untouched
 }
 const testBuild = isTestBuild(location.hostname);
+let trayUI = null; // the test tray (tray.js), built further down
 const face = createFace($('face'), {
   bottomInset, sideInset, outline: testBuild,
-  onChange: name => paintChips(name),
+  onChange: name => trayUI?.paintChips(name),
   color: store.get('rf_color'),
 });
 window.face = face; // handy for poking at it from the browser console
@@ -99,27 +100,8 @@ const sfx = createSounds({
     (Date.now() - lastTouch < 120000 || (new Date().getHours() >= 7 && new Date().getHours() < 22)),
 });
 window.sfx = sfx;
-// The face doesn't know about sound; hook its building blocks so every behaviour gets sound for free.
-let stopMusic = () => {}; // set below; playSong() needs it too
-{
-  const hook = (name, after) => { const orig = face[name]; face[name] = (...a) => { const r = orig(...a); try { after(...a); } catch { /* never break the face for a sound */ } return r; }; };
-  let music = null, buzz = null, gumTimer = null;
-  stopMusic = () => { music?.(); music = null; };
-  hook('fx', n => sfx.play({ hiccup: 'hiccup', sneeze: 'sneeze', jolt: 'boing', shiver: 'brr' }[n]));
-  hook('gum', () => { clearTimeout(gumTimer); gumTimer = setTimeout(() => sfx.play('pop'), 2600 * 0.85); });
-  hook('wink', () => sfx.play('ting'));
-  hook('flipPage', () => sfx.play('page'));
-  hook('gesture', kind => { if (kind === 'swat') setTimeout(() => sfx.play('swat'), 350); });
-  hook('pose', name => {
-    if (name === 'yawn') sfx.play('yawn');
-    // Pip's own dance groove, but never under a song (two tunes at once).
-    if (name === 'dance' && !singing()) music ??= sfx.loop('dance'); else stopMusic();
-  });
-  hook('prop', (name, on = true) => { if (name === 'partyhat' && on) sfx.play('horn'); });
-  hook('fly', on => { if (on) buzz ??= sfx.loop('buzz'); else { buzz?.(); buzz = null; } });
-  hook('hide', amount => { if (amount === 0) sfx.play('peek'); });
-  hook('reset', () => { stopMusic(); buzz?.(); buzz = null; clearTimeout(gumTimer); });
-}
+// The face doesn't know about sound: every building block gets its sound here (sound-hooks.js).
+const { stopMusic } = hookSounds(face, sfx, { singing: () => singing() });
 addEventListener('pointerdown', () => sfx.unlock(), { capture: true });
 addEventListener('keydown', () => sfx.unlock(), { capture: true });
 
@@ -274,10 +256,6 @@ const authHeaders = () => ({ 'content-type': 'application/json', 'x-access-token
 const timezone = (() => { try { return Intl.DateTimeFormat().resolvedOptions().timeZone; } catch { return 'UTC'; } })();
 
 // The conversation survives a reload (an automatic update, or the iPhone reopening the app).
-const session = {
-  get(k) { try { return JSON.parse(sessionStorage.getItem(k)); } catch { return null; } },
-  set(k, v) { try { v == null ? sessionStorage.removeItem(k) : sessionStorage.setItem(k, JSON.stringify(v)); } catch { /* storage unavailable */ } },
-};
 {
   const saved = session.get('rf_conv');
   if (saved && Date.now() - saved.lastActivity < CONVERSATION_IDLE_MS && saved.profile === profile()) {
@@ -418,6 +396,38 @@ async function* ndjson(body) {
 
 const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good question, checking now.', 'Hang on, looking it up.'];
 
+// Everything a finished reply can ask the app to do besides speaking: one line per express field
+// the browser acts on (the Worker has already validated each one; see parseReply in src/worker.js).
+// A new express field that the app should act on gets its line here.
+function applyReply(reply) {
+  // Listen for their answer, if they were talking to me and the conversation isn't over.
+  if (lastViaVoice && reply.expectReply !== false && followUpOn() && wakeOn) followUp = { expect: reply.expectReply === true, at: Date.now() };
+  if (reply.camera && cameraSupported() && !priv && !dnd) { cameraOn = true; followUp = null; afterTalking(() => { if (cameraOn) lookWithCamera(); }); } // Pip asked to see (unless cancelled meanwhile)
+  if (reply.quietMinutes) afterTalking(() => quietFor(reply.quietMinutes)); // "shh": busy mode that ends by itself
+  if (reply.toss) showToss(reply.toss, reply.tossResult);
+  if (reply.journalSaved) holdSign('📓 Saved to your journal', 3000);
+  if (reply.journalLook) afterTalking(() => send('Go ahead.', { journalRange: reply.journalLook })); // the entries come with this one
+  if (reply.meditate && !priv && !dnd) { medPending = true; followUp = null; afterTalking(() => startMeditation(reply.meditate)); }
+  if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
+  if (reply.act) life.perform(reply.act);
+  // Holidays: an outfit asked for (or "none"), and a celebration puts its holiday's outfit on too.
+  if (reply.outfit) wearOutfit(reply.outfit === 'none' ? null : reply.outfit);
+  else if (HOLIDAYS[reply.act]) wearOutfit(HOLIDAYS[reply.act].outfit);
+  if (HOLIDAYS[reply.act]?.sound) sfx.play(HOLIDAYS[reply.act].sound);
+  if (reply.song && SONGS[reply.song] && !priv && !dnd) { songPending = true; followUp = null; afterTalking(() => playSong(reply.song)); }
+  if (reply.act === 'goodnight') { followUp = null; afterTalking(() => { if (!busy && !mic) { life.sleepNow(); face.prop('cap'); } }); }
+  if (reply.sign) holdSign(reply.sign);
+  if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
+  if (reply.wordgame) setTimeout(() => wg.apply(reply.wordgame), 500);
+  if (reply.video) showVideo(reply.video);
+  if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
+  if (reply.stopVideo) closeVideo();
+  if (reply.clock) applyClock(reply.clock);
+  if (reply.restyle) restyle(reply.restyle);
+  if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
+  if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
+}
+
 // Send a message and play the reply as it streams in: the face changes as soon as the
 // emotion arrives, the caption fills in word by word, and each finished sentence is
 // spoken while the rest is still on its way.
@@ -499,32 +509,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
     speaker?.end();
     history.push({ role: 'assistant', content: reply.say });
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
-    // Listen for their answer, if they were talking to me and the conversation isn't over.
-    if (lastViaVoice && reply.expectReply !== false && followUpOn() && wakeOn) followUp = { expect: reply.expectReply === true, at: Date.now() };
-    if (reply.camera && cameraSupported() && !priv && !dnd) { cameraOn = true; followUp = null; afterTalking(() => { if (cameraOn) lookWithCamera(); }); } // Pip asked to see (unless cancelled meanwhile)
-    if (reply.quietMinutes) afterTalking(() => quietFor(reply.quietMinutes)); // "shh": busy mode that ends by itself
-    if (reply.toss) showToss(reply.toss, reply.tossResult);
-    if (reply.journalSaved) holdSign('📓 Saved to your journal', 3000);
-    if (reply.journalLook) afterTalking(() => send('Go ahead.', { journalRange: reply.journalLook })); // the entries come with this one
-    if (reply.meditate && !priv && !dnd) { medPending = true; followUp = null; afterTalking(() => startMeditation(reply.meditate)); }
-    if (reply.look) face.look(reply.look.x, reply.look.y, 1500);
-    if (reply.act) life.perform(reply.act);
-    // Holidays: an outfit asked for (or "none"), and a celebration puts its holiday's outfit on too.
-    if (reply.outfit) wearOutfit(reply.outfit === 'none' ? null : reply.outfit);
-    else if (HOLIDAYS[reply.act]) wearOutfit(HOLIDAYS[reply.act].outfit);
-    if (HOLIDAYS[reply.act]?.sound) sfx.play(HOLIDAYS[reply.act].sound);
-    if (reply.song && SONGS[reply.song] && !priv && !dnd) { songPending = true; followUp = null; afterTalking(() => playSong(reply.song)); }
-    if (reply.act === 'goodnight') { followUp = null; afterTalking(() => { if (!busy && !mic) { life.sleepNow(); face.prop('cap'); } }); }
-    if (reply.sign) holdSign(reply.sign);
-    if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
-    if (reply.wordgame) setTimeout(() => wg.apply(reply.wordgame), 500);
-    if (reply.video) showVideo(reply.video);
-    if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
-    if (reply.stopVideo) closeVideo();
-    if (reply.clock) applyClock(reply.clock);
-    if (reply.restyle) restyle(reply.restyle);
-    if (reply.reminders?.length || reply.cancelled?.length) reminders.add(reply.reminders, reply.cancelled);
-    if (reply.onboarded && store.get('rf_onboarded') !== 'done') { store.set('rf_onboarded', 'done'); saveSyncedSettings(); }
+    applyReply(reply);
     showCaption(reply.say);
     if (!speaking) fakeSpeak(reply.say);
   } catch (err) {
@@ -1333,68 +1318,9 @@ $('testVoice').onclick = () => {
     ...common,
   });
 };
-// Notifications on this device (push), for reminders when no Pip screen is open.
-async function refreshNotify() {
-  const state = await pushState().catch(() => 'unsupported');
-  const ios = /iPhone|iPad/.test(navigator.userAgent) && !matchMedia('(display-mode: standalone)').matches;
-  $('notifyBtn').hidden = state === 'unsupported';
-  $('notifyBtn').textContent = state === 'on' ? 'Turn off notifications' : 'Turn on notifications';
-  $('notifyTest').hidden = state !== 'on';
-  $('notifyNote').textContent = {
-    on: 'Notifications are on for this device.',
-    denied: 'Notifications are blocked for Pip in this browser\'s settings.',
-    unsupported: ios ? 'On iPhone, add Pip to your Home Screen first (Share → Add to Home Screen), then open it from there to turn on notifications.' : 'This browser can\'t show notifications.',
-    off: 'Get reminders on this device even when Pip isn\'t open.',
-  }[state] || '';
-}
-$('notifyBtn').onclick = async () => {
-  try {
-    if ((await pushState()) === 'on') await disablePush(authHeaders);
-    else { await enablePush(authHeaders); showCaption('Notifications are on.'); }
-  } catch (err) { $('notifyNote').textContent = err.message === 'denied' ? 'Notifications were not allowed.' : 'Couldn\'t turn on notifications. Try again?'; return; }
-  refreshNotify();
-};
-$('notifyTest').onclick = async () => {
-  $('notifyNote').textContent = 'Sending…';
-  try {
-    const d = await (await fetch('/api/push/test', { method: 'POST', headers: authHeaders() })).json();
-    $('notifyNote').textContent = d.sent ? 'Sent! It should arrive in a few seconds.' : 'No devices got it. Try turning notifications off and on.';
-  } catch { $('notifyNote').textContent = 'Couldn\'t send a test.'; }
-};
-if (!pushSupported()) $('notifyTest').hidden = true;
-
-// People (owner only): invite someone by email to have their own Pip, or remove them.
-async function loadPeople() {
-  try {
-    const d = await (await fetch('/api/people', { headers: authHeaders() })).json();
-    const ul = $('peopleList');
-    ul.replaceChildren();
-    for (const m of d.members || []) {
-      const li = document.createElement('li');
-      const label = document.createElement('span');
-      label.textContent = m.name ? `${m.name} · ${m.email}` : m.email;
-      const rm = document.createElement('button');
-      rm.type = 'button'; rm.textContent = 'Remove';
-      rm.onclick = async () => {
-        if (!confirm(`Remove ${m.name || m.email}? Their Pip, memory and reminders will be deleted.`)) return;
-        await fetch(`/api/people/${encodeURIComponent(m.email)}`, { method: 'DELETE', headers: authHeaders() });
-        loadPeople();
-      };
-      li.append(label, rm); ul.append(li);
-    }
-    if (!(d.members || []).length) { const li = document.createElement('li'); li.textContent = 'Just you so far.'; ul.append(li); }
-  } catch { $('peopleNote').textContent = "Couldn't load people."; }
-}
-$('addPerson').onclick = async () => {
-  const email = $('personEmail').value.trim(), name = $('personName').value.trim();
-  if (!email) return;
-  const res = await fetch('/api/people', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ email, name }) });
-  const d = await res.json().catch(() => ({}));
-  if (!res.ok) { $('peopleNote').textContent = d.error || "Couldn't add them."; return; }
-  $('personEmail').value = ''; $('personName').value = '';
-  $('peopleNote').textContent = `Invited ${d.member.name || d.member.email}. Send them this address: ${location.origin}`;
-  loadPeople();
-};
+// Notifications and People live in settings-panels.js.
+const refreshNotify = setUpNotifications({ headers: authHeaders, showCaption });
+const loadPeople = setUpPeople({ headers: authHeaders });
 
 $('clearChat').onclick = () => { endConversation(); history = []; hush(); sheet.classList.add('hidden'); face.set('neutral'); showCaption('Fresh start.'); };
 $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); history = []; startGettingToKnow('again'); };
@@ -1402,57 +1328,8 @@ $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); his
 // ---------- test controls tray ----------
 // Only the owner sees the test tools (expressions, behaviours, keyboard shortcuts), not invited testers.
 const testTools = () => account.owner && !notInvited;
-function showTestTools() {
-  $('trayBtn').hidden = !testTools();
-  if (!testTools()) tray.classList.add('hidden');
-}
-$('trayBtn').onclick = () => { if (testTools()) tray.classList.toggle('hidden'); };
-const chips = $('exprs');
-chips.innerHTML = EMOTIONS.map((n, i) =>
-  `<button data-n="${n}" title="Key ${(i + 1) % 10}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('');
-chips.addEventListener('click', ev => { const b = ev.target.closest('button'); if (b) { stopAuto(); face.set(b.dataset.n); } });
-function paintChips(name) { for (const b of chips.children) b.classList.toggle('on', b.dataset.n === name); }
-
-const speakBtn = $('speakBtn');
-speakBtn.onclick = () => { face.speak(!face.speaking); speakBtn.classList.toggle('on', face.speaking); };
-
-let autoTimer = null;
-const autoBtn = $('autoBtn');
-function stopAuto() { clearInterval(autoTimer); autoTimer = null; autoBtn.classList.remove('on'); }
-autoBtn.onclick = () => {
-  if (autoTimer) return stopAuto();
-  autoBtn.classList.add('on');
-  autoTimer = setInterval(() => {
-    let n; do { n = EMOTIONS[Math.floor(Math.random() * EMOTIONS.length)]; } while (n === face.current);
-    face.set(n);
-  }, 4500);
-};
-
-let follow = true;
-$('followBtn').onclick = ev => { follow = !follow; face.setFollow(follow); ev.currentTarget.classList.toggle('on', follow); };
-
-const fsBtn = $('fsBtn');
-if (!document.documentElement.requestFullscreen) fsBtn.style.display = 'none';
-fsBtn.onclick = async () => {
-  try { document.fullscreenElement ? await document.exitFullscreen() : await document.documentElement.requestFullscreen(); }
-  catch { fsBtn.textContent = 'Full screen not allowed'; }
-};
-
-// Keyboard shortcuts, but never while typing.
-addEventListener('keydown', ev => {
-  if (!testTools() || ev.target.closest?.('input, textarea, select, #micBtn')) return;
-  if (ev.key === ' ') { ev.preventDefault(); speakBtn.click(); return; }
-  const i = ev.key === '0' ? 9 : parseInt(ev.key, 10) - 1;
-  if (i >= 0 && i < EMOTIONS.length) { stopAuto(); face.set(EMOTIONS[i]); }
-});
-
-// Behaviour buttons: preview every idle behaviour and performance.
-const acts = $('acts');
-acts.innerHTML = [...life.behaviours, 'sleep'].map(n => `<button data-b="${n}">${n[0].toUpperCase() + n.slice(1)}</button>`).join('');
-acts.addEventListener('click', ev => {
-  const b = ev.target.closest('button'); if (!b) return;
-  if (b.dataset.b === 'sleep') life.sleepNow(); else life.perform(b.dataset.b);
-});
+trayUI = createTray({ face, life, tray, canUse: testTools });
+function showTestTools() { trayUI?.show(); }
 $('msg').addEventListener('focus', () => touch());
 
 // ---------- first run: getting to know you ----------
@@ -1532,7 +1409,7 @@ try { const saved = JSON.parse(store.get(CLOCK_KEY) || 'null'); if (saved) face.
 window.applyClock = applyClock; // applyClock({ show: true, seconds: true }) from the console
 
 // ---------- wake-up ----------
-paintChips(face.current);
+trayUI.paintChips(face.current);
 paintModes();
 paintWake();
 settingsReady.then(() => {
