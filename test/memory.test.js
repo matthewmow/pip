@@ -2,37 +2,13 @@
 // migration, so the SQL is exercised for real. Claude is mocked.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { makeDB } from './helpers/db.js';
 import worker, { partialString } from '../src/worker.js';
 import { saveTurn, loadMemory, memoryPrompt } from '../src/memory.js';
 
 // The system prompt is sent as [stable (cached), live] text blocks.
 const sysText = body => (Array.isArray(body.system) ? body.system.map(b => b.text).join('\n') : body.system);
 
-// ---------- a minimal D1 lookalike over node:sqlite ----------
-const plain = r => (r ? { ...r } : null);
-class Stmt {
-  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
-  bind(...args) { this.args = args; return this; }
-  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(plain) }; }
-  async first() { return plain(this.db.prepare(this.sql).get(...this.args)); }
-  async run() { this.db.prepare(this.sql).run(...this.args); return { success: true }; }
-  exec() { return /^\s*select|returning/i.test(this.sql) ? this.all() : this.run().then(() => ({ results: [] })); }
-}
-async function makeDB() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  return {
-    raw: db,
-    prepare: sql => new Stmt(db, sql),
-    async batch(stmts) {
-      db.exec('BEGIN');
-      try { const out = []; for (const s of stmts) out.push(await s.exec()); db.exec('COMMIT'); return out; }
-      catch (e) { db.exec('ROLLBACK'); throw e; }
-    },
-  };
-}
 
 // ---------- helpers ----------
 const ctx = () => { const jobs = []; return { waitUntil: p => jobs.push(p), settle: () => Promise.all(jobs) }; };

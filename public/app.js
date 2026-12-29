@@ -375,7 +375,7 @@ setInterval(() => {
 const NUDGES = ['Quick stretch break? Reach for the ceiling!', 'Hey, how about a sip of water?', 'Stand up and shake it out for a second!',
   'Eyes off the screen for twenty seconds. Look at something far away!', 'Roll those shoulders. You\'ve been at it a while!'];
 setInterval(() => {
-  if (store.get('rf_nudges') !== 'on' || document.visibilityState !== 'visible' || busy || mic || ringing || focusing || pendingWake || dnd || priv) return;
+  if (store.get('rf_nudges') !== 'on' || focusing || !freeForMoment(true)) return; // may wake a napping Pip, but never over a chat, game, video, song or meditation
   const d = new Date(), h = d.getHours();
   if (d.getDay() === 0 || d.getDay() === 6 || h < 9 || h >= 18) return;
   if (Date.now() - (Number(store.get('rf_lastnudge')) || 0) < 75 * 60000) return;
@@ -425,17 +425,15 @@ async function send(text, { image = null, journalRange = null } = {}) {
   face.set('thinking');
 
   const speaking = voiceOn(), splitter = voice.sentenceSplitter();
-  let speaker = null, said = '', voiced = false;
-  voice.takeTrace(); // start this reply's sound trace fresh (sendDiag reports it)
-  const sentAt = Date.now(), via = lastViaVoice ? 'voice' : 'typed';
+  let speaker = null, said = '';
   const speak = sentence => {
     if (!speaking || !sentence?.trim()) return;
     speaker ??= voice.createSpeaker({
       voice: store.get('rf_voice'),
       ...persona()?.voice, // rate and pitch to suit the personality
-      onStart: () => { voiced = true; face.speak(true); },
+      onStart: () => face.speak(true),
       onPause: () => face.speak(false), // quiet while a search runs
-      onEnd: () => { face.speak(false); settleLater(); sendDiag({ via, ms: Date.now() - sentAt, voiced, said: said.slice(0, 50) }); },
+      onEnd: () => { face.speak(false); settleLater(); },
     });
     speaker.push(sentence);
   };
@@ -765,15 +763,6 @@ $('camClose').onclick = () => { endCamera(); face.set('neutral'); showCaption('O
 $('camBtn').hidden = !cameraSupported();
 $('camBtn').onclick = () => { voice.unlock(); if (!busy && !mic) lookWithCamera({ text: 'Look at this! What do you see?', tapped: true }); };
 
-// Device test pass: after each spoken reply, send what the audio did to the Worker log
-// (`npm run tail`), so a silent reply on the phone can be explained without a console.
-// Turn off with localStorage rf_diag = 'off'.
-function sendDiag(info) {
-  if (store.get('rf_diag') === 'off') return;
-  const body = { ...info, wake: wake.state, mic: !!mic, vis: document.visibilityState, check: voice.soundCheck(), trace: voice.takeTrace() };
-  fetch('/api/diag', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body), keepalive: true }).catch(() => {});
-}
-
 $('chat').addEventListener('submit', ev => {
   ev.preventDefault();
   const input = $('msg'), text = input.value;
@@ -975,6 +964,7 @@ function armForGame() {
   gameWaitUntil = Date.now() + GAME_WAIT_MS;
 }
 const followUpOn = () => (store.get('rf_followup') || (profile() === 'work' ? 'off' : 'on')) !== 'off';
+window.voice = voice; // voice.takeTrace() and voice.soundCheck() from the console
 window.followInfo = () => ({ ...followInfo, pending: followUp, chain: followChain });
 let freeSince = 0; // when the mic last came free, so a gap in the talking doesn't grab it straight back
 setInterval(() => {

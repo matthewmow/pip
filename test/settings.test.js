@@ -2,32 +2,10 @@
 // the Workers AI binding is a fake that records calls.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { makeDB } from './helpers/db.js';
 import worker from '../src/worker.js';
 import { addUsage, usageToday } from '../src/settings.js';
 
-const plain = r => (r ? { ...r } : null);
-class Stmt {
-  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
-  bind(...args) { this.args = args; return this; }
-  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(plain) }; }
-  async first() { return plain(this.db.prepare(this.sql).get(...this.args)); }
-  async run() { this.db.prepare(this.sql).run(...this.args); return { success: true }; }
-  exec() { return /^\s*select|returning/i.test(this.sql) ? this.all() : this.run().then(() => ({ results: [] })); }
-}
-async function makeDB() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  return {
-    prepare: sql => new Stmt(db, sql),
-    async batch(stmts) {
-      db.exec('BEGIN');
-      try { const out = []; for (const s of stmts) out.push(await s.exec()); db.exec('COMMIT'); return out; }
-      catch (e) { db.exec('ROLLBACK'); throw e; }
-    },
-  };
-}
 const ctx = () => { const jobs = []; return { waitUntil: p => jobs.push(p), settle: () => Promise.all(jobs) }; };
 const fakeAI = () => {
   const calls = [];

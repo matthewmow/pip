@@ -9,7 +9,7 @@ import { authorize } from './auth.js';
 import { resolveUser, listMembers, addMember, removeMember, validEmail } from './people.js';
 import {
   cleanRequests, applyRequests, upcomingForPrompt, remindersPrompt, listReminders, updateReminder, deleteReminder,
-  addReminder, resolveDue, cleanText, checkIn, vapidKeys, saveSubscription, removeSubscription, pushAll, pushDue, pendingForPush,
+  addReminder, resolveDue, cleanText, checkIn, vapidKeys, saveSubscription, removeSubscription, pushAll, pushDue, pendingForPush, tidyUp,
 } from './reminders.js';
 import { getSettings, putSettings, usageToday, addUsage } from './settings.js';
 import { cleanImage, withImage } from './camera.js';
@@ -326,7 +326,8 @@ export function parseReply(data) {
   return reply;
 }
 
-// What the browser gets: say, emotion, look, act, onboarded, sign, restyle (plus reminders it set, added by the chat handler).
+// What the browser gets: everything in the reply except the fields that are only saved here
+// (memory, reminders and the journal text). The chat handler adds what it saved (beforeDone).
 const forBrowser = ({ remember, forget, requests, journal, ...rest }) => rest; // journal text is saved, not sent back
 
 // Read a string field out of JSON that is still arriving, e.g. '{"emotion":"happy","say":"Hel'
@@ -394,18 +395,31 @@ function toolCaller(env) {
 //   {"t":"searching","query":"..."}     Claude is searching the web (before it answers)
 //   {"t":"done","say":...,"emotion":...,"look":...}   the final reply
 //   {"t":"error","error":"..."}         if the stream breaks
-function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({})) {
+// One log line per reply with what it cost in tokens (`npm run tail`, look for "usage").
+// cache_read should be most of the input on every message after the first in a few minutes;
+// if it stays 0, the prompt cache isn't working and each message pays full price.
+export function logUsage(model, u) {
+  if (!u) return;
+  console.log('usage', JSON.stringify({
+    model, input: u.input_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0,
+    output: u.output_tokens || 0, searches: u.server_tool_use?.web_search_requests || 0,
+  }));
+}
+
+function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({}), model = '') {
   const enc = new TextEncoder();
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
   const send = obj => w.write(enc.encode(JSON.stringify(obj) + '\n'));
 
   (async () => {
-    let buf = '', toolIdx = null, sentSay = 0, sentEmotion = false, text = '';
+    let buf = '', toolIdx = null, sentSay = 0, sentEmotion = false, text = '', usage = null;
     const searches = new Map(); // block index -> partial query JSON
     try {
       for await (const ev of sseEvents(claudeRes.body)) {
         const block = ev.content_block;
+        if (ev.type === 'message_start' && ev.message?.usage) usage = { ...ev.message.usage };
+        if (ev.type === 'message_delta' && ev.usage) usage = { ...usage, ...ev.usage };
         if (ev.type === 'content_block_start' && block?.type === 'tool_use' && block.name === 'express') {
           toolIdx = ev.index;
         } else if (ev.type === 'content_block_start' && block?.type === 'server_tool_use' && block.name === 'web_search') {
@@ -440,6 +454,7 @@ function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({})) {
       if (toolIdx === null && text.trim()) content.push({ type: 'text', text }); // answered in plain text instead
       const reply = parseReply({ content });
       await send({ t: 'done', ...forBrowser(reply), ...(await beforeDone(reply)) });
+      logUsage(model, usage);
       onDone(reply);
     } catch (err) {
       console.error('stream failed:', err);
@@ -567,9 +582,9 @@ async function chat(request, env, ctx) {
     later(ctx, remember(env, uid, convId, userText, reply, { profile, onboarding }));
     if (env.DB && !who.owner) later(ctx, addUsage(env.DB, uid, 'chats', 1));
   };
-  // Before the reply finishes: save reminders (so the browser can show them straight away) and
-  // make sure a video Claude picked actually exists and can be embedded.
-  const setReminders = async reply => {
+  // Before the reply finishes, things the browser needs with it: the coin or die result, whether
+  // a journal entry was saved, a video checked with YouTube, and reminders saved (so they show straight away).
+  const beforeDone = async reply => {
     const extra = {};
     if (reply.toss) extra.tossResult = reply.toss === 'coin' ? coin : die;
     if (reply.journal && env.DB) {
@@ -584,10 +599,12 @@ async function chat(request, env, ctx) {
     try { return { ...extra, ...(await applyRequests(env.DB, uid, reply.requests, tz, Date.now(), profile)) }; }
     catch (err) { console.error('reminder save failed:', err); return extra; }
   };
-  if (stream) return streamToBrowser(res, done, setReminders);
+  if (stream) return streamToBrowser(res, done, beforeDone, model);
 
-  const reply = parseReply(await res.json());
-  const extra = await setReminders(reply);
+  const data = await res.json();
+  logUsage(model, data.usage);
+  const reply = parseReply(data);
+  const extra = await beforeDone(reply);
   done(reply);
   return json({ ...forBrowser(reply), ...extra });
 }
@@ -693,7 +710,7 @@ async function pushApi(request, env, path) {
     const body = await request.json().catch(() => ({}));
     const endpoint = body?.subscription?.endpoint || body?.endpoint;
     if (request.method === 'POST') return (await saveSubscription(db, uid, endpoint)) ? json({ ok: true }) : json({ error: 'Bad subscription.' }, 400);
-    if (request.method === 'DELETE') { await removeSubscription(db, endpoint); return json({ ok: true }); }
+    if (request.method === 'DELETE') { await removeSubscription(db, endpoint, uid); return json({ ok: true }); }
   }
   if (path === '/api/push/pending') return json({ reminders: await pendingForPush(db, uid) });
   if (path === '/api/push/test' && request.method === 'POST') {
@@ -724,7 +741,7 @@ async function peopleApi(request, env, path) {
   return json({ error: 'Not found' }, 404);
 }
 
-// ---------- /api/weather and /api/diary ----------
+// ---------- /api/journal, /api/weather and /api/diary ----------
 // GET /api/journal — every entry this person can see in this profile; DELETE /api/journal/<id>.
 async function journalApi(request, env, path) {
   const who = await whoIs(request, env);
@@ -735,16 +752,6 @@ async function journalApi(request, env, path) {
   const m = path.match(/^\/api\/journal\/(\d+)$/);
   if (m && request.method === 'DELETE') return (await deleteJournal(env.DB, who.uid, profile, Number(m[1]))) ? json({ ok: true }) : json({ error: 'Not found' }, 404);
   return json({ error: 'Not found' }, 404);
-}
-
-// POST /api/diag — a sound trace from a screen, logged for `npm run tail` and not stored anywhere.
-async function diagApi(request, env) {
-  if (request.method !== 'POST') return json({ error: 'POST only' }, 405);
-  const who = await whoIs(request, env);
-  if (who.error) return who.error;
-  const text = (await request.text()).slice(0, 8000);
-  console.log('diag', who.uid, text);
-  return new Response(null, { status: 204 });
 }
 
 async function weatherApi(request, env) {
@@ -815,7 +822,6 @@ export default {
     if (pathname === '/api/settings') return settingsApi(request, env);
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/weather') return weatherApi(request, env);
-    if (pathname === '/api/diag') return diagApi(request, env);
     if (pathname === '/api/journal' || pathname.startsWith('/api/journal/')) return journalApi(request, env, pathname);
     if (pathname === '/api/diary') return diaryApi(request, env);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);
@@ -838,8 +844,11 @@ export default {
     return env.ASSETS.fetch(request);
   },
   // Every minute: push due reminders to phones when no Pip screen is open to ring them.
+  // Once a day (10:17 UTC, the middle of the night in the US): clear out old rows.
   async scheduled(event, env, ctx) {
     if (!env.DB) return;
     ctx.waitUntil(pushDue(env.DB, env.PUSH_SUBJECT).then(r => { if (r.due) console.log('reminders due', r); }));
+    const t = new Date(event?.scheduledTime || Date.now());
+    if (t.getUTCHours() === 10 && t.getUTCMinutes() === 17) ctx.waitUntil(tidyUp(env.DB).catch(err => console.error('tidy-up failed:', err)));
   },
 };

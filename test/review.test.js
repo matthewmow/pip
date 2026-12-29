@@ -1,0 +1,92 @@
+// Fixes from the December 2026 code review: nothing left behind when a person is removed,
+// a failing summary isn't retried forever, daily housekeeping, and the token-use log line.
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { makeDB } from './helpers/db.js';
+import { logUsage } from '../src/worker.js';
+import { addMember, removeMember } from '../src/people.js';
+import { saveTurn, staleConversations, summarize } from '../src/memory.js';
+import { addJournal } from '../src/journal.js';
+import { addUsage, putSettings } from '../src/settings.js';
+import { addReminder, checkIn, saveSubscription, removeSubscription, tidyUp } from '../src/reminders.js';
+
+const DAY = 86400000;
+const count = (db, table, where = '1 = 1', ...args) => db.raw.prepare(`SELECT COUNT(*) AS n FROM ${table} WHERE ${where}`).get(...args).n;
+
+test('removing a person clears every table that holds their data (any new table with user_id included)', async () => {
+  const db = await makeDB(), ellie = 'ellie@example.com';
+  for (const uid of [ellie, 'owner']) {
+    await saveTurn(db, uid, `conv-${uid === 'owner' ? 'owner' : 'ellie'}-0001`, 'hi', { say: 'hello', emotion: 'happy', remember: ['Likes cats.'] });
+    await addJournal(db, uid, 'home', 'A good day.');
+    await addUsage(db, uid, 'chats', 1);
+    await putSettings(db, uid, { color: 'pink' });
+    await addReminder(db, uid, { text: 'Call', dueAt: Date.now() + 1000 });
+    await checkIn(db, uid, `device-${uid === 'owner' ? 'o' : 'e'}-123`);
+    await saveSubscription(db, uid, `https://push.example/${uid === 'owner' ? 'owner' : 'ellie'}-endpoint`);
+    db.raw.prepare("INSERT INTO diary (user_id, profile, day, text, messages, created_at) VALUES (?, 'home', '2026-12-01', 'x', 2, 1)").run(uid);
+  }
+  await addMember(db, ellie, 'Ellie');
+  await removeMember(db, ellie);
+  const tables = db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(t => t.name)
+    .filter(t => db.raw.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'user_id'));
+  assert.ok(tables.includes('journal') && tables.includes('usage') && tables.length >= 9, tables.join());
+  for (const t of tables) {
+    assert.equal(count(db, t, 'user_id = ?', ellie), 0, `${t} still has the removed person's rows`);
+    assert.ok(count(db, t, "user_id = 'owner'") > 0, `${t}: the owner's rows are untouched`);
+  }
+  assert.equal(count(db, 'messages'), 2, 'only the owner\'s messages are left');
+});
+
+test('a summary that keeps failing is tried three times, then left until the conversation moves on', async () => {
+  const db = await makeDB(), old = Date.now() - 2 * 3600e3;
+  await saveTurn(db, 'owner', 'conv-stuck-0001', 'hi', { say: 'hello', emotion: 'happy' }, old);
+  let calls = 0;
+  const failing = async () => { calls++; return null; };
+  for (let i = 0; i < 5; i++) for (const c of await staleConversations(db)) await summarize(db, c.user_id, c.id, failing);
+  assert.equal(calls, 3);
+  assert.deepEqual(await staleConversations(db), []);
+  await saveTurn(db, 'owner', 'conv-stuck-0001', 'more', { say: 'ok', emotion: 'happy' }, old + 1000); // a new message: try again
+  assert.equal((await staleConversations(db)).length, 1);
+  await summarize(db, 'owner', 'conv-stuck-0001', async () => ({ summary: 'Said hi.', new_facts: [], outdated_fact_ids: [] }));
+  assert.deepEqual(await staleConversations(db), []);
+  assert.equal(db.raw.prepare("SELECT summary, summary_tries FROM conversations WHERE id = 'conv-stuck-0001'").get().summary, 'Said hi.');
+});
+
+test('daily tidy-up removes stale check-ins, old counters and long-finished reminders, and nothing else', async () => {
+  const db = await makeDB(), now = Date.now();
+  await checkIn(db, 'owner', 'device-old-1', now - 8 * DAY);
+  await checkIn(db, 'owner', 'device-new-1', now - 1000);
+  await addUsage(db, 'owner', 'chats', 1, now - 61 * DAY);
+  await addUsage(db, 'owner', 'chats', 1, now);
+  await addReminder(db, 'owner', { text: 'ancient', dueAt: now - 40 * DAY }, now - 41 * DAY);
+  await addReminder(db, 'owner', { text: 'yesterday', dueAt: now - DAY }, now - 2 * DAY);
+  await addReminder(db, 'owner', { text: 'next week', dueAt: now + 7 * DAY }, now);
+  await saveTurn(db, 'owner', 'conv-old-00001', 'hi', { say: 'hello', emotion: 'happy', remember: ['Old fact.'] }, now - 400 * DAY);
+  await tidyUp(db, now);
+  assert.deepEqual(db.raw.prepare('SELECT device FROM presence').all().map(r => r.device), ['device-new-1']);
+  assert.equal(count(db, 'usage'), 1);
+  assert.deepEqual(db.raw.prepare('SELECT text FROM reminders ORDER BY due_at').all().map(r => r.text), ['yesterday', 'next week']);
+  assert.equal(count(db, 'messages'), 2, 'conversations are kept');
+  assert.equal(count(db, 'facts'), 1, 'facts are kept');
+});
+
+test('a browser can only remove its own person\'s notification subscription', async () => {
+  const db = await makeDB(), ep = 'https://push.example/ellie-endpoint-1';
+  await saveSubscription(db, 'ellie@example.com', ep);
+  await removeSubscription(db, ep, 'owner');
+  assert.equal(count(db, 'push_subscriptions'), 1);
+  await removeSubscription(db, ep, 'ellie@example.com');
+  assert.equal(count(db, 'push_subscriptions'), 0);
+});
+
+test('each reply logs one usage line, with cache reads', () => {
+  const lines = [], log = console.log;
+  console.log = (...a) => lines.push(a);
+  try {
+    logUsage('claude-haiku-5-5', { input_tokens: 420, cache_read_input_tokens: 5100, cache_creation_input_tokens: 0, output_tokens: 80, server_tool_use: { web_search_requests: 1 } });
+    logUsage('claude-haiku-5-5', null);
+  } finally { console.log = log; }
+  assert.equal(lines.length, 1);
+  assert.equal(lines[0][0], 'usage');
+  assert.deepEqual(JSON.parse(lines[0][1]), { model: 'claude-haiku-5-5', input: 420, cache_read: 5100, cache_write: 0, output: 80, searches: 1 });
+});

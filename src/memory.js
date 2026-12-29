@@ -7,6 +7,7 @@ const MAX_FACTS = 100;          // facts given to Claude each turn
 const RECENT_SUMMARIES = 3;     // past-conversation summaries given to Claude
 const IDLE_MS = 30 * 60 * 1000; // a conversation untouched this long is over and gets summarized
 const MAX_FACT_CHARS = 200;
+const MAX_SUMMARY_TRIES = 3;      // a summary that keeps failing is left alone until the conversation moves on
 
 export const validConversationId = id => typeof id === 'string' && /^[\w-]{8,64}$/.test(id);
 const cleanFact = t => (typeof t === 'string' ? t.trim().replace(/\s+/g, ' ').slice(0, MAX_FACT_CHARS) : '');
@@ -54,7 +55,7 @@ export async function saveTurn(db, uid, convId, userText, reply, now = Date.now(
     SELECT ?1, ?2, ?3, ?4 WHERE EXISTS (SELECT 1 FROM conversations WHERE id = ?1 AND user_id = ?5)`).bind(convId, role, content, at, uid);
   const stmts = [
     db.prepare(`INSERT INTO conversations (id, started_at, updated_at, user_id, profile) VALUES (?1, ?2, ?2, ?3, ?4)
-                ON CONFLICT (id) DO UPDATE SET updated_at = ?2 WHERE conversations.user_id = ?3`).bind(convId, now, uid, profile),
+                ON CONFLICT (id) DO UPDATE SET updated_at = ?2, summary_tries = 0 WHERE conversations.user_id = ?3`).bind(convId, now, uid, profile),
     msg('user', userText, now),
     msg('assistant', reply.say, now + 1),
   ];
@@ -86,8 +87,8 @@ const SUMMARY_TOOL = {
 // Returns [{ id, user_id }] so each is summarized against its own person's facts.
 export async function staleConversations(db, now = Date.now(), exceptId = '') {
   const { results } = await db.prepare(`SELECT id, user_id FROM conversations
-      WHERE (summarized_at IS NULL OR summarized_at < updated_at) AND updated_at < ? AND id != ?
-      ORDER BY updated_at LIMIT 2`).bind(now - IDLE_MS, exceptId).all();
+      WHERE (summarized_at IS NULL OR summarized_at < updated_at) AND summary_tries < ? AND updated_at < ? AND id != ?
+      ORDER BY updated_at LIMIT 2`).bind(MAX_SUMMARY_TRIES, now - IDLE_MS, exceptId).all();
   return results;
 }
 
@@ -114,9 +115,13 @@ export async function summarize(db, uid, convId, callClaude, now = Date.now()) {
     tool: SUMMARY_TOOL.name,
     messages: [{ role: 'user', content: `Known facts:\n${known}\n\nConversation:\n${transcript}` }],
   });
-  if (!input || typeof input.summary !== 'string') return null;
+  if (!input || typeof input.summary !== 'string') {
+    // Claude didn't answer usefully: count it, so a conversation that can't be summarized isn't retried forever.
+    await db.prepare('UPDATE conversations SET summary_tries = summary_tries + 1 WHERE id = ? AND user_id = ?').bind(convId, uid).run();
+    return null;
+  }
 
-  const stmts = [db.prepare('UPDATE conversations SET summary = ?, summarized_at = ? WHERE id = ? AND user_id = ?').bind(input.summary.trim(), now, convId, uid)];
+  const stmts = [db.prepare('UPDATE conversations SET summary = ?, summarized_at = ?, summary_tries = 0 WHERE id = ? AND user_id = ?').bind(input.summary.trim(), now, convId, uid)];
   for (const t of (input.new_facts || []).map(cleanFact).filter(Boolean).slice(0, 10)) {
     stmts.push(db.prepare('INSERT INTO facts (text, created_at, updated_at, conversation_id, user_id, scope) VALUES (?, ?, ?, ?, ?, ?)').bind(t, now, now, convId, uid, profile));
   }

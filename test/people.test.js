@@ -2,32 +2,13 @@
 // Real signed Access JWTs; D1 is Node's SQLite with every migration.
 import { test, beforeEach } from 'node:test';
 import assert from 'node:assert/strict';
-import { readFile, readdir } from 'node:fs/promises';
-import { DatabaseSync } from 'node:sqlite';
+import { makeDB } from './helpers/db.js';
 import worker from '../src/worker.js';
 import { resetAuthCache } from '../src/auth.js';
 
 const TEAM = 'https://team.cloudflareaccess.com', AUD = 'aud-1';
 const OWNER = 'matt@example.com', ELLIE = 'ellie@example.com';
 
-const plain = r => (r ? { ...r } : null);
-class Stmt {
-  constructor(db, sql) { this.db = db; this.sql = sql; this.args = []; }
-  bind(...args) { this.args = args; return this; }
-  async all() { return { results: this.db.prepare(this.sql).all(...this.args).map(plain) }; }
-  async first() { return plain(this.db.prepare(this.sql).get(...this.args)); }
-  async run() { this.db.prepare(this.sql).run(...this.args); return { success: true }; }
-  exec() { return /^\s*select|returning/i.test(this.sql) ? this.all() : this.run().then(() => ({ results: [] })); }
-}
-async function makeDB() {
-  const db = new DatabaseSync(':memory:');
-  for (const f of (await readdir(new URL('../migrations/', import.meta.url))).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(`../migrations/${f}`, import.meta.url), 'utf8'));
-  return {
-    raw: db,
-    prepare: sql => new Stmt(db, sql),
-    async batch(stmts) { db.exec('BEGIN'); try { const o = []; for (const s of stmts) o.push(await s.exec()); db.exec('COMMIT'); return o; } catch (e) { db.exec('ROLLBACK'); throw e; } },
-  };
-}
 
 const { publicKey, privateKey } = await crypto.subtle.generateKey(
   { name: 'RSASSA-PKCS1-v1_5', modulusLength: 2048, publicExponent: new Uint8Array([1, 0, 1]), hash: 'SHA-256' }, true, ['sign', 'verify']);
