@@ -14,6 +14,7 @@ import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
 import { HOLIDAYS, outfitFor, chooseOutfit, msToCountdown } from './holidays.js';
 import { SONGS, parseScore } from './songs.js';
+import { createBody, createLink } from './stand.js';
 // import { createSenses, sensesSupported, needsMotionPermission } from './senses.js'; // motion senses are off, see below
 
 const $ = id => document.getElementById(id);
@@ -110,6 +111,39 @@ window.sfx = sfx;
 addEventListener('pointerdown', () => sfx.unlock(), { capture: true });
 addEventListener('keydown', () => sfx.unlock(), { capture: true });
 
+// ---------- the stand ----------
+// Pip's body (stand.js). Only with the setting on, and only while the phone is sideways: that's how
+// it sits on the stand, so picking it up lets go of the body with nothing to switch off.
+const standWanted = () => store.get('rf_stand') === 'on' && account.owner && !notInvited && landscapePhone.matches && document.visibilityState === 'visible';
+const STAND_NOTES = {
+  off: 'Turn your phone sideways, the way it sits on the stand, to connect.', connecting: 'Connecting…',
+  waiting: 'The stand is offline. Check its power and Wi-Fi.', online: 'Connected.',
+  unset: 'No stand is set up yet: see stand/README.md.',
+};
+const standLink = createLink({
+  ticket: async () => { const r = await fetch('/api/stand', { headers: authHeaders() }); if (!r.ok) throw new Error(`stand ${r.status}`); return r.json(); },
+  onState: s => { paintStand(); if (s === 'online') body.resend(); },
+});
+const body = createBody({
+  send: frames => standLink.send(frames),
+  allowed: () => !mic && !dnd && !priv && !cameraOn, // still while listening, in a photo, or when asked for quiet
+});
+function paintStand() { $('standNote').textContent = STAND_NOTES[standLink.state]; $('standTest').disabled = standLink.state !== 'online'; }
+function updateStand() {
+  const on = standWanted();
+  if (!on && standLink.state === 'online') body.centre();
+  standLink.want(on);
+}
+{
+  const hook = (name, after) => { const orig = face[name]; face[name] = (...a) => { const r = orig(...a); try { after(...a); } catch { /* never break the face for the body */ } return r; }; };
+  hook('set', n => body.mood(n)); hook('setBase', n => body.mood(n));
+  hook('fx', n => body.gesture(n)); hook('gesture', k => body.gesture(k));
+  hook('pose', n => body.pose(n)); hook('reset', () => body.reset());
+}
+landscapePhone.addEventListener('change', updateStand);
+document.addEventListener('visibilitychange', updateStand);
+$('standTest').onclick = () => body.wiggle();
+
 // Pip's life between conversations (idle behaviours, boredom, naps). ?life=fast speeds it up 10x for testing.
 const lifeSpeed = /[?&]life=fast\b/.test(location.search) ? 10 : 1;
 const life = createLife(face, {
@@ -178,7 +212,7 @@ async function loadSyncedSettings() {
     if (!res.ok) return;
     const d = await res.json();
     account = { mode: d.user?.mode || account.mode, email: d.user?.email || null, owner: d.user?.owner !== false, name: d.user?.name || '' };
-    showTestTools();
+    showTestTools(); updateStand();
     if (d.profile && d.profile !== profile()) return; // the mode changed while this was loading
     // Someone else signed in on this browser: start fresh rather than carry over the last person's chat.
     const who = account.email || 'owner';
@@ -1252,6 +1286,7 @@ function fillAccount() {
   if (!$('peopleFields').hidden) loadPeople();
   $('syncNote').textContent = synced ? `Personality, eye color, voice and speaking sync to all your devices${profile() === 'work' ? ' set to Work' : ''}.` : 'Settings are saved on this device only.';
   $('brainFields').hidden = !account.owner;
+  $('standFields').hidden = !account.owner; $('stand').checked = store.get('rf_stand') === 'on'; paintStand();
   $('brainSel').value = store.get('rf_brain') === 'smart' ? 'smart' : '';
 }
 
@@ -1303,6 +1338,7 @@ for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
   ['followup', on => { store.set('rf_followup', on ? 'on' : 'off'); if (!on) followUp = null; }],
   // motion senses are off: ['senses', on => { store.set('rf_senses', on ? '' : 'off'); if (on) { senses.stop(); startSenses(needsMotionPermission()); } else stopSenses(); }],
+  ['stand', on => { store.set('rf_stand', on ? 'on' : ''); updateStand(); paintStand(); }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
 ]) {
@@ -1641,3 +1677,5 @@ settingsReady.then(() => {
     maybeMorningHello();
   }
 });
+
+updateStand(); // the stand, if this phone is already sitting on it

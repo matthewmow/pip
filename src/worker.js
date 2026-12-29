@@ -19,6 +19,7 @@ import { AURA_SPEAKERS, DEFAULT_SPEAKER, MAX_TTS_CHARS, ttsEnabled, dailyCap, cl
 import { profileFrom, cleanScope } from './profiles.js';
 import { SKILLS, EYE_COLORS, OUTFITS, SONGS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
+import { makeTicket } from '../stand/worker/src/protocol.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
 
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
@@ -747,6 +748,17 @@ async function diagApi(request, env) {
   return new Response(null, { status: 204 });
 }
 
+// Pip's body (stand/README.md): a one-minute ticket for the owner's phone to reach the stand's
+// switchboard. `url` is null until STAND_HOST and STAND_KEY are set.
+async function standApi(request, env) {
+  if (request.method !== 'GET') return json({ error: 'GET only' }, 405);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  if (!who.owner) return json({ error: 'owner_only' }, 403);
+  if (!env.STAND_HOST || !env.STAND_KEY) return json({ url: null });
+  return json({ url: `wss://${env.STAND_HOST}/phone?ticket=${await makeTicket(env.STAND_KEY)}` });
+}
+
 async function weatherApi(request, env) {
   const who = await whoIs(request, env);
   if (who.error) return who.error;
@@ -815,6 +827,7 @@ export default {
     if (pathname === '/api/settings') return settingsApi(request, env);
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/weather') return weatherApi(request, env);
+    if (pathname === '/api/stand') return standApi(request, env);
     if (pathname === '/api/diag') return diagApi(request, env);
     if (pathname === '/api/journal' || pathname.startsWith('/api/journal/')) return journalApi(request, env, pathname);
     if (pathname === '/api/diary') return diaryApi(request, env);

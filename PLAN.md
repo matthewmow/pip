@@ -184,7 +184,7 @@ Try it (checked live in the desktop browser: sign-in, synced settings and the Au
 Done when: any browser I open asks me to sign in once, then shows the same Pip with the same memory, settings and voice.
 
 ### M5 — Personality engine (idle life) ✅ built Dec 6, 2026
-Pip should feel alive when nobody is talking to it. Suggested order: M6 → M7 → M8 → M9 → M11 (M4b, M5 and M5b done). M10 (hardware) is on hold.
+Pip should feel alive when nobody is talking to it. Suggested order: M6 → M7 → M8 → M9 → M11 (M4b, M5 and M5b done). M10 (hardware) was on hold until Dec 29, 2026.
 
 Engine:
 - [x] Idle scheduler in the browser: weighted random behaviours with per-behaviour cooldowns, never the same one twice in a row, big ones rare (a dance once a day is a treat; every ten minutes is annoying)
@@ -321,8 +321,14 @@ Done when: Pip notices me sit down, greets me by name once a day, greets Griffin
 - [ ] Source: a published calendar feed (ICS URL) fetched by the Worker is the simplest route; Microsoft Graph needs an app registration, which at work may need IT approval
 - [ ] Only free/busy and titles if needed; no calendar details shown on screen
 
-### M10 — Body (on hold)
-**On hold (Dec 2026): no hardware for now.** Kept here for reference; revisit after the software milestones.
+### M10 — Body
+**Picked up again Dec 29, 2026.** The phone is Matt's daily iPhone 16 Pro, set on the stand at work. Build and setup steps: `stand/README.md`.
+
+- [x] Code: `public/stand.js` (moves), `stand/worker` (switchboard Worker), `stand/firmware` (ESP32). Compiles and passes tests with a pretend stand
+- [ ] Buy the parts and get the ESP32 on the office Wi-Fi
+- [ ] Try it on the real stand: angles, speed, magnet grip, motor noise next to the wake word
+
+Original notes (the parts list in `stand/README.md` replaces the one here):
 
 - [ ] Pan-tilt stand holding the phone; face turns toward the speaker, nods and tilts on emotion changes and behaviours (waves, dances)
 - [ ] Commands go phone → Worker → ESP32 over the internet (WebSocket, likely a Durable Object), not over the local network: campus Wi-Fi isolates devices and its logins are hard for an ESP32, so this works the same at home, at work or on a phone hotspot

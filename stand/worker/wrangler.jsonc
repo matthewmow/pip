@@ -1,0 +1,15 @@
+{
+  // The switchboard between Pip's phone and the ESP32 stand. A separate Worker on purpose: it
+  // stays out of Cloudflare Access (the ESP32 can't sign in), and Pip itself needs no Durable
+  // Object, so Pip's own deploys and rollbacks stay simple.
+  //   npx wrangler deploy --config stand/worker/wrangler.jsonc
+  "name": "pip-stand",
+  "main": "src/index.js",
+  "workers_dev": true,
+  "compatibility_date": "2026-11-01",
+  "observability": { "enabled": true },
+  "durable_objects": { "bindings": [{ "name": "STAND", "class_name": "Stand" }] },
+  "migrations": [{ "tag": "v1", "new_sqlite_classes": ["Stand"] }]
+  // Secret (never commit it), the same value as Pip's own STAND_KEY and the ESP32's config.h:
+  //   npx wrangler secret put STAND_KEY --config stand/worker/wrangler.jsonc
+}
