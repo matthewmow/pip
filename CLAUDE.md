@@ -92,6 +92,12 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - Video split: in landscape a playing video takes the left half (`.video` override at the END of `styles.css`, so it beats the base rules) and Pip takes the right half. `face.js` takes `opts.sideInset` (`{left,right}` px, via `areaX()`), so the face scales and centres in what's left and pointer-follow uses the same region; `sideInset()` in `app.js` eases toward half the width while `videoSplit()` is true. In split mode Pip stays fully visible (`face.hide(0)`) and mostly looks toward the video; portrait keeps the old peek-over-the-strip behaviour unchanged.
 - The screen stays awake for as long as Pip is open (`holdScreen(true)` on load, on every return to the foreground and on any tap), not only while the wake word listens. It stays on overnight too; quiet hours do not release it.
 
+## The stand (M10)
+- `public/stand.js` turns face calls into head movements: `createBody()` (moods, gestures, poses; pure, tested in `test/stand.test.js`) and `createLink()` (the WebSocket). `app.js` hooks the face's building blocks the same way sounds do, so behaviours never mention the stand. A new emotion needs a `MOODS` entry (a test enforces this).
+- It only runs with `rf_stand` on (per device), for the owner, while the phone is in landscape and Pip is on screen: landscape means "on the stand". It holds still while the mic is open, in busy and privacy modes and during a photo.
+- `GET /api/stand` returns a one-minute ticket, or `{ url: null }` until the `STAND_HOST` and `STAND_KEY` secrets are set. The phone and the ESP32 meet at the separate `pip-stand` Worker (`stand/worker`, its own Durable Object, deployed by hand). Keep it separate: the ESP32 can't pass Cloudflare Access, and a Durable Object in Pip's own Worker would complicate rolling back to `stable`.
+- The firmware only eases between the frames it's sent and enforces its own limits, so moves change here without reflashing. `stand/firmware/include/config.h` holds passwords and is git-ignored.
+
 ## One microphone, and iOS audio routing
 These rules are what make the wake word and Pip's voice coexist on an iPhone. Breaking any one of them makes Pip go silent, or makes iOS ask for the microphone over and over.
 - Only one thing holds the mic at a time: the wake word (`wake.js`) or speech recognition (`voice.listen`). The reconciler in `app.js` is the only place that decides which; behaviours and features must not open a mic of their own.
