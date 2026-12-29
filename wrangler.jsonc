@@ -34,8 +34,9 @@
     "MODEL": "claude-haiku-5-5",
     "ROBOT_NAME": "Pip",
     // Cloudflare Access sign-in (see README). Not secret. Leave empty to use ACCESS_TOKEN instead.
-    // The owner's sign-in email: sees and manages everything in settings; their Pip keeps the original memory.
-    "OWNER_EMAIL": "zpkyqv8smn@privaterelay.appleid.com",
+    // The owner's sign-in emails (comma-separated; all are the same person and the same Pip): the owner
+    // sees and manages everything in settings, and their Pip keeps the original memory.
+    "OWNER_EMAIL": "zpkyqv8smn@privaterelay.appleid.com,mattmow@outlook.com,matt@saltmarshai.com",
     // Daily chats for invited people (the owner has no cap).
     "MEMBER_DAILY_CHATS": "150",
     "POLICY_AUD": "f88b9de2e7c90854cf9edef43f123133375963b1ebf6026c7fab749d4f5baa07",
