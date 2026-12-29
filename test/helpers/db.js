@@ -21,14 +21,18 @@ class Stmt {
 
 export async function makeDB() {
   const db = new DatabaseSync(':memory:');
+  let queue = Promise.resolve();
   for (const f of (await readdir(MIGRATIONS)).filter(n => n.endsWith('.sql')).sort()) db.exec(await readFile(new URL(f, MIGRATIONS), 'utf8'));
   return {
     raw: db,
     prepare: sql => new Stmt(db, sql),
-    async batch(stmts) { // all or nothing, like D1
-      db.exec('BEGIN');
-      try { const out = []; for (const s of stmts) out.push(await s.exec()); db.exec('COMMIT'); return out; }
-      catch (e) { db.exec('ROLLBACK'); throw e; }
+    batch(stmts) { // all or nothing, like D1; one at a time, since the Worker runs several at once
+      const run = async () => {
+        db.exec('BEGIN');
+        try { const out = []; for (const s of stmts) out.push(await s.exec()); db.exec('COMMIT'); return out; }
+        catch (e) { db.exec('ROLLBACK'); throw e; }
+      };
+      return (queue = queue.then(run, run));
     },
   };
 }

@@ -398,15 +398,16 @@ function toolCaller(env) {
 // One log line per reply with what it cost in tokens (`npm run tail`, look for "usage").
 // cache_read should be most of the input on every message after the first in a few minutes;
 // if it stays 0, the prompt cache isn't working and each message pays full price.
-export function logUsage(model, u) {
+export function logUsage(model, u, ms = undefined) {
   if (!u) return;
   console.log('usage', JSON.stringify({
     model, input: u.input_tokens || 0, cache_read: u.cache_read_input_tokens || 0, cache_write: u.cache_creation_input_tokens || 0,
-    output: u.output_tokens || 0, searches: u.server_tool_use?.web_search_requests || 0,
+    output: u.output_tokens || 0, searches: u.server_tool_use?.web_search_requests || 0, ...(ms && { ms }),
   }));
 }
 
-function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({}), model = '') {
+// timing: { startedAt, prepMs } from the chat handler; the done event and the usage log say where the time went.
+function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({}), model = '', timing = null) {
   const enc = new TextEncoder();
   const { readable, writable } = new TransformStream();
   const w = writable.getWriter();
@@ -440,7 +441,10 @@ function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({}), model
             if (e?.done && EMOTIONS.includes(e.text)) { sentEmotion = true; await send({ t: 'emotion', emotion: e.text }); }
           }
           const s = partialString(buf, 'say');
-          if (s && s.text.length > sentSay) { await send({ t: 'say', text: s.text.slice(sentSay) }); sentSay = s.text.length; }
+          if (s && s.text.length > sentSay) {
+            if (!sentSay && timing) timing.firstWordMs = Date.now() - timing.startedAt;
+            await send({ t: 'say', text: s.text.slice(sentSay) }); sentSay = s.text.length;
+          }
         } else if (ev.type === 'message_delta' && ev.delta?.stop_reason && ev.delta.stop_reason !== 'tool_use') {
           console.warn('reply stopped early:', ev.delta.stop_reason, ev.usage || '');
         } else if (ev.type === 'error') {
@@ -453,8 +457,11 @@ function streamToBrowser(claudeRes, onDone, beforeDone = async () => ({}), model
       const content = [{ type: 'tool_use', name: 'express', input }];
       if (toolIdx === null && text.trim()) content.push({ type: 'text', text }); // answered in plain text instead
       const reply = parseReply({ content });
-      await send({ t: 'done', ...forBrowser(reply), ...(await beforeDone(reply)) });
-      logUsage(model, usage);
+      const extra = await beforeDone(reply);
+      // Server-side times in ms since the request arrived: prep (sign-in, memory, weather), Claude's first word, the end.
+      const ms = timing ? { prep: timing.prepMs, firstWord: timing.firstWordMs ?? null, total: Date.now() - timing.startedAt, searched: !!usage?.server_tool_use?.web_search_requests } : undefined;
+      await send({ t: 'done', ...forBrowser(reply), ...extra, ms });
+      logUsage(model, usage, ms);
       onDone(reply);
     } catch (err) {
       console.error('stream failed:', err);
@@ -510,8 +517,11 @@ async function remember(env, uid, convId, userText, reply, opts) {
   for (const c of await staleConversations(env.DB, Date.now(), convId)) await summarize(env.DB, c.user_id, c.id, toolCaller(env));
 }
 
+const WEATHER_WAIT_MS = 500;
+
 async function chat(request, env, ctx) {
   if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
+  const startedAt = Date.now();
   const who = await whoIs(request, env);
   if (who.error) return who.error;
   const uid = who.uid;
@@ -534,18 +544,22 @@ async function chat(request, env, ctx) {
   const tz = typeof body.timezone === 'string' ? body.timezone.slice(0, 64) : 'UTC';
   const profile = profileFrom(request);
   const onboarding = body.onboarding === true;
-  let memory = null, reminders = null, diary = null, journal = '';
   const lookBack = cleanRange(body.journalRange); // the turn after journal_look: their entries for that range
-  const weatherP = getWeather(request.cf).catch(() => null); // cached at the edge; runs alongside the database reads
-  if (env.DB) {
-    try { memory = await loadMemory(env.DB, uid, convId, profile); } catch (err) { console.error('memory load failed:', err); }
-    try { reminders = await upcomingForPrompt(env.DB, uid, Date.now(), profile); } catch (err) { console.error('reminders load failed:', err); }
-    try { diary = await latestEntry(env.DB, uid, profile); } catch (err) { console.error('diary load failed:', err); }
-    try {
-      journal = journalPrompt({ summary: await journalSummary(env.DB, uid, profile, tz), range: lookBack, entries: lookBack ? await journalRange(env.DB, uid, profile, lookBack, tz) : null });
-    } catch (err) { console.error('journal load failed:', err); }
-  }
-  const weather = await weatherP;
+  // Everything the prompt needs is fetched at the same time, so the wait is the slowest one, not the sum.
+  // Each falls back to nothing on its own if it fails. The weather is cached at the edge; when it isn't,
+  // it gets a moment and then this reply goes without it rather than waiting.
+  const db = env.DB;
+  const or = (what, fallback, p) => p.catch(err => { console.error(`${what} load failed:`, err); return fallback; });
+  const [memory, reminders, diary, journal, weather] = await Promise.all([
+    db ? or('memory', null, loadMemory(db, uid, convId, profile)) : null,
+    db ? or('reminders', null, upcomingForPrompt(db, uid, Date.now(), profile)) : null,
+    db ? or('diary', null, latestEntry(db, uid, profile)) : null,
+    db ? or('journal', '', (async () => journalPrompt({
+      summary: await journalSummary(db, uid, profile, tz), range: lookBack, entries: lookBack ? await journalRange(db, uid, profile, lookBack, tz) : null,
+    }))()) : '',
+    Promise.race([getWeather(request.cf).catch(() => null), new Promise(r => setTimeout(() => r(null), WEATHER_WAIT_MS))]),
+  ]);
+  const prepMs = Date.now() - startedAt;
 
   const stream = body.stream === true;
   const [coin, die] = randomToss(); // decided here, so Claude can't fudge it and the app can show the same result
@@ -599,7 +613,7 @@ async function chat(request, env, ctx) {
     try { return { ...extra, ...(await applyRequests(env.DB, uid, reply.requests, tz, Date.now(), profile)) }; }
     catch (err) { console.error('reminder save failed:', err); return extra; }
   };
-  if (stream) return streamToBrowser(res, done, beforeDone, model);
+  if (stream) return streamToBrowser(res, done, beforeDone, model, { startedAt, prepMs });
 
   const data = await res.json();
   logUsage(model, data.usage);

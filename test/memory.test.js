@@ -152,7 +152,9 @@ test('streamed chat sends emotion first, then the line in pieces, then the final
   const says = events.filter(e => e.t === 'say');
   assert.ok(says.length > 1, 'line arrives in more than one piece');
   assert.equal(says.map(e => e.text).join(''), 'Oh hi! I\'m Pip. Nice to "meet" you.');
-  assert.deepEqual(events.at(-1), { t: 'done', say: 'Oh hi! I\'m Pip. Nice to "meet" you.', emotion: 'happy' });
+  const { ms, ...last } = events.at(-1);
+  assert.deepEqual(last, { t: 'done', say: 'Oh hi! I\'m Pip. Nice to "meet" you.', emotion: 'happy' });
+  assert.ok(ms.prep >= 0 && ms.firstWord >= ms.prep && ms.total >= ms.firstWord && ms.searched === false, 'the reply says where the time went');
   assert.deepEqual(db.raw.prepare('SELECT text FROM facts').all().map(r => r.text), ['Likes robots.']);
 });
 
@@ -174,7 +176,8 @@ test('searches are announced, and a plain-text answer still comes through', asyn
   const res = await worker.fetch(post('/api/chat', { stream: true, messages: [{ role: 'user', content: 'Utes odds?' }] }), env(), ctx());
   const out = (await res.text()).trim().split('\n').map(l => JSON.parse(l));
   assert.deepEqual(out[0], { t: 'searching', query: 'Utah Utes odds' });
-  assert.deepEqual(out.at(-1), { t: 'done', say: 'Utah is favored by six.', emotion: 'neutral' });
+  const { ms: _ms, ...final } = out.at(-1);
+  assert.deepEqual(final, { t: 'done', say: 'Utah is favored by six.', emotion: 'neutral' });
 });
 
 test('a broken stream ends with an error event', async () => {

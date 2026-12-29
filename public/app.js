@@ -396,12 +396,23 @@ async function* ndjson(body) {
 
 const LOOKUP_LINES = ['Let me check.', 'One sec, let me look that up.', 'Good question, checking now.', 'Hang on, looking it up.'];
 
+// How long the last reply took, shown in the owner's test tray (☰), to see where a slow reply spent its time.
+function showTiming(c) {
+  const s = ms => (ms / 1000).toFixed(1) + ' s', since = t => (t ? s(t - c.sent) : '–');
+  const parts = [`first word ${since(c.firstWord)}`, `voice ${c.voice ? since(c.voice) : speakingOff() ? 'off' : '…'}`];
+  if (c.server) parts.push(`server: prep ${s(c.server.prep)}, Claude's first word ${c.server.firstWord == null ? '–' : s(c.server.firstWord)}, done ${s(c.server.total)}${c.server.searched ? ' (searched the web)' : ''}`);
+  $('timing').textContent = `Last reply: ${parts.join(' · ')}`;
+}
+const speakingOff = () => !voiceOn();
+
 // Everything a finished reply can ask the app to do besides speaking: one line per express field
 // the browser acts on (the Worker has already validated each one; see parseReply in src/worker.js).
 // A new express field that the app should act on gets its line here.
 function applyReply(reply) {
   // Listen for their answer, if they were talking to me and the conversation isn't over.
-  if (lastViaVoice && reply.expectReply !== false && followUpOn() && wakeOn) followUp = { expect: reply.expectReply === true, at: Date.now() };
+  // Only when Pip asked something or made an offer (expect_reply true): listening after every reply made
+  // Pip answer whatever was said in the room next.
+  if (lastViaVoice && reply.expectReply === true && followUpOn() && wakeOn) followUp = { expect: true, at: Date.now() };
   if (reply.camera && cameraSupported() && !priv && !dnd) { cameraOn = true; followUp = null; afterTalking(() => { if (cameraOn) lookWithCamera(); }); } // Pip asked to see (unless cancelled meanwhile)
   if (reply.quietMinutes) afterTalking(() => quietFor(reply.quietMinutes)); // "shh": busy mode that ends by itself
   if (reply.toss) showToss(reply.toss, reply.tossResult);
@@ -449,12 +460,13 @@ async function send(text, { image = null, journalRange = null } = {}) {
 
   const speaking = voiceOn(), splitter = voice.sentenceSplitter();
   let speaker = null, said = '';
+  const clock = { sent: Date.now(), firstWord: 0, voice: 0 }; // where the time went, for the test tray
   const speak = sentence => {
     if (!speaking || !sentence?.trim()) return;
     speaker ??= voice.createSpeaker({
       voice: store.get('rf_voice'),
       ...persona()?.voice, // rate and pitch to suit the personality
-      onStart: () => face.speak(true),
+      onStart: () => { clock.voice ||= Date.now(); showTiming(clock); face.speak(true); },
       onPause: () => face.speak(false), // quiet while a search runs
       onEnd: () => { face.speak(false); settleLater(); },
     });
@@ -499,7 +511,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
         if (!searched) speak(LOOKUP_LINES[Math.floor(Math.random() * LOOKUP_LINES.length)]);
         searched = true;
       } else if (ev.t === 'emotion' && EMOTIONS.includes(ev.emotion)) face.set(ev.emotion);
-      else if (ev.t === 'say') { said += ev.text; showCaption(said); splitter.feed(ev.text).forEach(speak); }
+      else if (ev.t === 'say') { clock.firstWord ||= Date.now(); said += ev.text; showCaption(said); splitter.feed(ev.text).forEach(speak); }
       else if (ev.t === 'done') reply = ev;
       else if (ev.t === 'error') throw new Error(ev.error);
     }
@@ -510,6 +522,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
     history.push({ role: 'assistant', content: reply.say });
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
     applyReply(reply);
+    clock.server = reply.ms; showTiming(clock);
     showCaption(reply.say);
     if (!speaking) fakeSpeak(reply.say);
   } catch (err) {
@@ -938,7 +951,7 @@ const wakeWanted = () => rules.wakeWanted(snapshot());
 // room from keeping Pip talking to itself forever.
 // The settle used to be 900 ms to ride out gaps between sentences; talking() covers those now, and in
 // games (mad libs) people answer the instant Pip stops, so the mic should be opening by then.
-const FOLLOW_MAX = 6, FOLLOW_SETTLE_MS = 300, FOLLOW_GIVE_UP_MS = 4000;
+const FOLLOW_MAX = 3, FOLLOW_SETTLE_MS = 300, FOLLOW_GIVE_UP_MS = 4000;
 const RECONCILE_MS = 100; // cheap checks; a slow tick added up to 0.4 s before a follow-up could start
 const FOLLOW_WINDOW = { expect: 7000, plain: 4000 }; // includes the second the mic takes to open (9 s / 5 s felt long on the phone)
 // After "Hey Pip": give up if nothing is said, and never hold the mic longer than this (Safari
