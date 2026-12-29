@@ -7,10 +7,13 @@
   "scripts": {
     "dev": "wrangler dev",
     "deploy": "wrangler deploy",
-    "test": "node --test test/*.test.js",
-    "tail": "wrangler tail"
+    "test": "eslint . && node --test test/*.test.js",
+    "tail": "wrangler tail",
+    "lint": "eslint ."
   },
   "devDependencies": {
+    "eslint": "^10.17.0",
+    "globals": "^17.15.1",
     "wrangler": "^4"
   },
   "allowScripts": {
