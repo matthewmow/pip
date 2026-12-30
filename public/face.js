@@ -90,12 +90,20 @@ export function createFace(canvas, opts = {}) {
   const onChange = opts.onChange || (() => {});
 
   let W = 0, H = 0, dpr = 1;
+  // The canvas fills the screen. Its own laid-out size is the truth: right after the phone turns,
+  // an iPhone can still report the old window size, and drawing with that made the face too big.
   function resize() {
     dpr = Math.min(window.devicePixelRatio || 1, 3);
-    W = innerWidth; H = innerHeight;
+    const w = canvas.clientWidth || innerWidth, h = canvas.clientHeight || innerHeight;
+    if (w === W && h === H && canvas.width === Math.round(w * dpr)) return;
+    W = w; H = h;
     canvas.width = Math.round(W * dpr); canvas.height = Math.round(H * dpr);
   }
-  addEventListener('resize', resize); resize();
+  addEventListener('resize', resize);
+  // Measure again once the rotation has settled (iOS can take a moment), and whenever the canvas changes size.
+  addEventListener('orientationchange', () => { for (const ms of [100, 300, 700]) setTimeout(resize, ms); });
+  if (typeof ResizeObserver === 'function') new ResizeObserver(resize).observe(canvas);
+  resize();
 
   // expression state
   let eye = COLORS[opts.color] || DEF.col;

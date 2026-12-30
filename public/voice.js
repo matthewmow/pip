@@ -409,10 +409,12 @@ export function sentenceSplitter() {
       const out = [];
       let m, last = 0;
       END.lastIndex = 0;
-      // To start talking sooner, the very first piece may end at a comma, dash or colon
-      // once it's a few words long ("Ooh, good question," then the rest).
+      // To start talking sooner, the very first piece may end at a comma, dash or colon once it's
+      // a couple of words long ("Ooh, good question," then the rest): the hosted voice makes a clip
+      // per piece, so a short first piece means the first word is heard sooner (Dec 29: was 24
+      // characters, which let most first sentences through whole and added about a second).
       if (first) {
-        const m1 = /^[^.!?…]{24,}?[,;:—–]\s+/.exec(buf);
+        const m1 = /^[^.!?…]{8,}?[,;:—–]\s+/.exec(buf);
         if (m1 && !END.test(m1[0])) { out.push(m1[0]); last = m1[0].length; first = false; }
         END.lastIndex = 0;
       }

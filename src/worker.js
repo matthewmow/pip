@@ -75,6 +75,14 @@ export const PERSONALITIES = {
 // Not exported: Workers treats named exports of the main module as entrypoints, and a string can't be one.
 const DEFAULT_PERSONALITY = 'playful';
 
+// Haiku decides for itself whether to think before answering, and its hidden thinking (hundreds of
+// tokens before the first word, Dec 29 reply log) was most of the wait. Short spoken chat doesn't need
+// it, so it's off for Haiku. Haiku accepts "disabled" at effort high or below; we use low.
+// Set HAIKU_THINKING = "on" to let it think again.
+export function thinkingFor(env, model) {
+  return /haiku/.test(model) && env.HAIKU_THINKING !== 'on' ? { type: 'disabled' } : undefined;
+}
+
 // Pip's "brain" setting: 'quick' (Haiku, fast and cheap) or 'smart' (Sonnet, about 20x the cost).
 // Only the owner can pick smart, so invited people can't run up the bill.
 export function chooseModel(env, brain, owner) {
@@ -574,8 +582,10 @@ async function chat(request, env, ctx) {
     memory, tz, place, search: !!search, activity: cleanActivity(body.activity), clockOn: body.clock === true, wearing: OUTFITS.includes(body.outfit) ? body.outfit : null, wordgame: cleanWordGameState(body.wordgame), onboarding, reminders, profile, rpsThrow: randomThrow(), weather, diary,
     coin, die, turns: Number.isInteger(body.turns) ? body.turns : 0, journal,
   });
-  const res = await claudeFetch(env, {
+  const thinking = thinkingFor(env, model);
+  const ask = withThinking => claudeFetch(env, {
     model,
+    ...(withThinking && thinking && { thinking }),
     max_tokens: 3000, // a ceiling, not a cost: thinking and search summaries count toward it
     // The stable part is cached (tools + stable system text); the live part follows it.
     system: [{ type: 'text', text: stable, cache_control: { type: 'ephemeral' } }, { type: 'text', text: live }],
@@ -586,6 +596,13 @@ async function chat(request, env, ctx) {
     messages: withImage(messages, image),
     ...(stream && { stream: true }),
   });
+  let res = await ask(true);
+  // If the API ever refuses the thinking setting, ask again without it rather than fail the reply.
+  if (res.status === 400 && thinking) {
+    const why = (await res.text()).slice(0, 300);
+    console.error('Claude refused the thinking setting, retrying without it:', why);
+    res = await ask(false);
+  }
 
   if (!res.ok) {
     const detail = (await res.text()).slice(0, 500);

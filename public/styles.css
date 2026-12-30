@@ -1,5 +1,7 @@
 :root { color-scheme: dark; --glow: #5ef2ff; --ink: #d8f6ff; --dim: rgba(216, 246, 255, .45); }
 * { box-sizing: border-box; }
+/* iPhones enlarge text after the phone turns sideways unless told not to. */
+html { -webkit-text-size-adjust: 100%; text-size-adjust: 100%; }
 html, body {
   margin: 0; height: 100%; background: #000; overflow: hidden; color: var(--ink);
   font: 16px/1.4 system-ui, -apple-system, "Segoe UI", Roboto, sans-serif;
@@ -93,8 +95,10 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
 .card label.check { display: flex; align-items: center; gap: 10px; color: var(--ink); font-size: 15px; }
 .check input { flex: none; width: 20px; height: 20px; min-height: 0; padding: 0; accent-color: var(--glow); }
 .voice-row { display: flex; gap: 8px; }
+/* Every text box and drop-down is 16px or larger: below that an iPhone zooms the whole page in when
+   it's tapped, which in landscape left drop-downs that wouldn't open and a page stuck too big. */
 .card select {
-  flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 15px; color: var(--ink);
+  flex: 1; min-width: 0; min-height: 44px; font: inherit; font-size: 16px; color: var(--ink);
   background: #0f1a1e; border: 1px solid rgba(255, 255, 255, .16); border-radius: 12px; padding: 8px 12px;
 }
 
@@ -142,7 +146,7 @@ body.page { overflow: visible; height: auto; min-height: 100%; -webkit-user-sele
 .summary { margin: 4px 0 0; }
 .summary.pending { color: var(--dim); font-style: italic; }
 .scope {
-  flex: none; min-height: 40px; font: inherit; font-size: 14px; color: var(--ink);
+  flex: none; min-height: 40px; font: inherit; font-size: 16px; color: var(--ink);
   background: #0f1a1e; border: 1px solid rgba(255, 255, 255, .16); border-radius: 10px; padding: 6px 8px;
 }
 .del { font-size: 14px; padding: 6px 14px; color: #ffcbb3; }

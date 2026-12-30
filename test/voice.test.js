@@ -13,10 +13,16 @@ const run = pieces => {
 
 test('sentences come out as soon as they finish, even when split mid-word', () => {
   const s = sentenceSplitter();
-  assert.deepEqual(s.feed('Hello there, frie'), []);
-  assert.deepEqual(s.feed('nd. How are'), ['Hello there, friend. ']);
+  assert.deepEqual(s.feed('Hello there, frie'), ['Hello there, ']); // a short first piece, to start talking sooner
+  assert.deepEqual(s.feed('nd. How are'), []); // "friend." alone is too short to say by itself: it waits for the next sentence
   assert.deepEqual(s.feed(' you?'), []); // no space after "?" yet, so not known to be finished
-  assert.equal(s.flush(), 'How are you?');
+  assert.equal(s.flush(), 'friend. How are you?');
+});
+
+test('the first piece can end at an early comma, later ones wait for the sentence', () => {
+  assert.deepEqual(run(['Ooh, good question, the Utes play ', 'at noon, I think. Go team, go!']),
+    ['Ooh, good question,', 'the Utes play at noon, I think.', 'Go team, go!']);
+  assert.deepEqual(run(['Ha, yes. Sure.']), ['Ha, yes. Sure.'], 'a comma too early to bother with, and short sentences stay together');
 });
 
 test('short openers like "Go Utes!" are joined to the next sentence', () => {

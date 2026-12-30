@@ -108,3 +108,27 @@ test('reply log: both halves land in one row whichever arrives first, numbers on
     searched: 1, tokens_in: 400, tokens_cached: 5000, tokens_out: 90, via: 'voice', device: 'iPhone appscript', heard_ms: 1100, voice_ms: 2400 });
   assert.deepEqual([rows[1].via, rows[1].heard_ms, rows[1].voice_ms, rows[1].first_ms, rows[1].model], ['typed', 800, null, 900, 'claude-haiku-5-5']);
 });
+
+test('Haiku answers without hidden thinking; if the API ever refuses that, the reply still comes', async () => {
+  const { default: worker, thinkingFor } = await import('../src/worker.js');
+  assert.deepEqual(thinkingFor({}, 'claude-haiku-5-5'), { type: 'disabled' });
+  assert.equal(thinkingFor({ HAIKU_THINKING: 'on' }, 'claude-haiku-5-5'), undefined);
+  assert.equal(thinkingFor({}, 'claude-sonnet-5-5'), undefined, 'Sonnet keeps thinking');
+  const sent = [];
+  const reply = { content: [{ type: 'tool_use', name: 'express', input: { emotion: 'happy', say: 'Hi!' } }] };
+  const env = { ANTHROPIC_API_KEY: 'k', WEB_SEARCH: 'off', ASSETS: { fetch: async () => new Response('') } };
+  const req = () => new Request('http://local/api/chat', { method: 'POST', headers: { 'content-type': 'application/json' }, body: JSON.stringify({ messages: [{ role: 'user', content: 'hi' }] }) });
+  globalThis.fetch = async (url, init) => { sent.push(JSON.parse(init.body)); return new Response(JSON.stringify(reply)); };
+  assert.equal((await (await worker.fetch(req(), env, {})).json()).say, 'Hi!');
+  assert.deepEqual(sent[0].thinking, { type: 'disabled' });
+  assert.equal(sent[0].output_config.effort, 'low', 'disabled is only allowed at effort high or below');
+  sent.length = 0;
+  globalThis.fetch = async (url, init) => {
+    const body = JSON.parse(init.body); sent.push(body);
+    return body.thinking ? new Response('{"error":{"message":"thinking: not supported"}}', { status: 400 }) : new Response(JSON.stringify(reply));
+  };
+  const errors = console.error; console.error = () => {};
+  try { assert.equal((await (await worker.fetch(req(), env, {})).json()).say, 'Hi!'); } finally { console.error = errors; }
+  assert.equal(sent.length, 2);
+  assert.equal(sent[1].thinking, undefined, 'asked again without it');
+});
