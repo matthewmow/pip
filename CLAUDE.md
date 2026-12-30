@@ -33,6 +33,7 @@ A robot face web app with Claude as its brain. One Cloudflare Worker serves stat
 - `npm test` — lint (`eslint.config.js`: names out of scope, unused leftovers), then the tests with Claude mocked. Tests that need the database use `test/helpers/db.js` (Node's SQLite running every migration).
 - `python tools/smoke/smoke.py` — opens the real app in headless Chromium against canned `/api` answers and tries every feature that needs no microphone; fails on any page error. Run it after touching `public/` (needs `pip install playwright` and `playwright install chromium`).
 - `npm run tail` and look for `usage`: one line per reply with tokens in, out and read from the prompt cache, and `ms` (prep, Claude's first word, total). The owner's test tray (☰) shows the same times for the last reply plus when the first word and the voice arrived on the device.
+- Reply log: every reply's timing is saved in the `reply_log` table (migration `0009`, `src/replylog.js`): the Worker's half after the reply, the screen's half via `POST /api/timing`. Numbers only, never words; kept 14 days. To see why Pip is slow, query it: `SELECT datetime(at/1000,'unixepoch') AS t, device, via, model, prep_ms, first_ms, total_ms, heard_ms, voice_ms, searched, tokens_in, tokens_cached FROM reply_log ORDER BY at DESC LIMIT 30`.
 - `npm run deploy` — deploy to Cloudflare
 - `npm run tail` — live Worker logs
 

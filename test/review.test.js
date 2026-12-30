@@ -24,12 +24,13 @@ test('removing a person clears every table that holds their data (any new table 
     await checkIn(db, uid, `device-${uid === 'owner' ? 'o' : 'e'}-123`);
     await saveSubscription(db, uid, `https://push.example/${uid === 'owner' ? 'owner' : 'ellie'}-endpoint`);
     db.raw.prepare("INSERT INTO diary (user_id, profile, day, text, messages, created_at) VALUES (?, 'home', '2026-12-01', 'x', 2, 1)").run(uid);
+    db.raw.prepare('INSERT INTO reply_log (id, user_id, at) VALUES (?, ?, 1)').run(`log-${uid}`, uid);
   }
   await addMember(db, ellie, 'Ellie');
   await removeMember(db, ellie);
   const tables = db.raw.prepare("SELECT name FROM sqlite_master WHERE type = 'table'").all().map(t => t.name)
     .filter(t => db.raw.prepare(`PRAGMA table_info(${t})`).all().some(c => c.name === 'user_id'));
-  assert.ok(tables.includes('journal') && tables.includes('usage') && tables.length >= 9, tables.join());
+  assert.ok(tables.includes('journal') && tables.includes('usage') && tables.length >= 10, tables.join());
   for (const t of tables) {
     assert.equal(count(db, t, 'user_id = ?', ellie), 0, `${t} still has the removed person's rows`);
     assert.ok(count(db, t, "user_id = 'owner'") > 0, `${t}: the owner's rows are untouched`);
@@ -89,4 +90,21 @@ test('each reply logs one usage line, with cache reads', () => {
   assert.equal(lines.length, 1);
   assert.equal(lines[0][0], 'usage');
   assert.deepEqual(JSON.parse(lines[0][1]), { model: 'claude-haiku-5-5', input: 420, cache_read: 5100, cache_write: 0, output: 80, searches: 1 });
+});
+
+test('reply log: both halves land in one row whichever arrives first, numbers only, per person', async () => {
+  const { logServerSide, logScreenSide } = await import('../src/replylog.js');
+  const db = await makeDB();
+  const server = { at: 1000, profile: 'home', model: 'claude-haiku-5-5', ms: { prep: 120, firstWord: 900, total: 1800, searched: true }, usage: { input_tokens: 400, cache_read_input_tokens: 5000, output_tokens: 90 } };
+  await logServerSide(db, 'owner', 'reply-id-0001', server);
+  assert.equal(await logScreenSide(db, 'owner', { id: 'reply-id-0001', via: 'voice', device: 'iPhone app<script>', heard: 1100, voice: 2400 }), true);
+  await logScreenSide(db, 'owner', { id: 'reply-id-0002', via: 'typed', device: 'Windows', heard: 800, voice: null }); // screen first
+  await logServerSide(db, 'owner', 'reply-id-0002', server);
+  await logScreenSide(db, 'ellie@example.com', { id: 'reply-id-0001', via: 'typed', device: 'x', heard: 1, voice: 1 }); // someone else's id: ignored
+  assert.equal(await logScreenSide(db, 'owner', { id: 'bad id!' }), false);
+  const rows = db.raw.prepare('SELECT * FROM reply_log ORDER BY id').all();
+  assert.equal(rows.length, 2);
+  assert.deepEqual({ ...rows[0] }, { id: 'reply-id-0001', user_id: 'owner', at: 1000, profile: 'home', model: 'claude-haiku-5-5', prep_ms: 120, first_ms: 900, total_ms: 1800,
+    searched: 1, tokens_in: 400, tokens_cached: 5000, tokens_out: 90, via: 'voice', device: 'iPhone appscript', heard_ms: 1100, voice_ms: 2400 });
+  assert.deepEqual([rows[1].via, rows[1].heard_ms, rows[1].voice_ms, rows[1].first_ms, rows[1].model], ['typed', 800, null, 900, 'claude-haiku-5-5']);
 });

@@ -404,6 +404,17 @@ function showTiming(c) {
   $('timing').textContent = `Last reply: ${parts.join(' · ')}`;
 }
 const speakingOff = () => !voiceOn();
+// Send the screen's half of the timing to the Worker's reply log (numbers only), once per reply.
+const deviceLabel = (() => {
+  const ua = navigator.userAgent, kind = /iPhone/.test(ua) ? 'iPhone' : /iPad|Macintosh.*Mobile/.test(ua) ? 'iPad' : /Android/.test(ua) ? 'Android' : /Windows/.test(ua) ? 'Windows' : /Mac/.test(ua) ? 'Mac' : 'Other';
+  return matchMedia('(display-mode: standalone)').matches ? `${kind} app` : kind;
+})();
+function reportTiming(c) {
+  if (c.reported || !c.server?.id) return;
+  c.reported = true;
+  const body = { id: c.server.id, via: c.via, device: deviceLabel, heard: c.firstWord ? c.firstWord - c.sent : null, voice: c.voice ? c.voice - c.sent : null };
+  fetch('/api/timing', { method: 'POST', headers: authHeaders(), body: JSON.stringify(body), keepalive: true }).catch(() => {});
+}
 
 // Everything a finished reply can ask the app to do besides speaking: one line per express field
 // the browser acts on (the Worker has already validated each one; see parseReply in src/worker.js).
@@ -460,13 +471,13 @@ async function send(text, { image = null, journalRange = null } = {}) {
 
   const speaking = voiceOn(), splitter = voice.sentenceSplitter();
   let speaker = null, said = '';
-  const clock = { sent: Date.now(), firstWord: 0, voice: 0 }; // where the time went, for the test tray
+  const clock = { sent: Date.now(), firstWord: 0, voice: 0, via: lastViaVoice ? 'voice' : 'typed' }; // where the time went (test tray, reply_log)
   const speak = sentence => {
     if (!speaking || !sentence?.trim()) return;
     speaker ??= voice.createSpeaker({
       voice: store.get('rf_voice'),
       ...persona()?.voice, // rate and pitch to suit the personality
-      onStart: () => { clock.voice ||= Date.now(); showTiming(clock); face.speak(true); },
+      onStart: () => { clock.voice ||= Date.now(); showTiming(clock); reportTiming(clock); face.speak(true); },
       onPause: () => face.speak(false), // quiet while a search runs
       onEnd: () => { face.speak(false); settleLater(); },
     });
@@ -523,6 +534,7 @@ async function send(text, { image = null, journalRange = null } = {}) {
     face.set(EMOTIONS.includes(reply.emotion) ? reply.emotion : 'neutral');
     applyReply(reply);
     clock.server = reply.ms; showTiming(clock);
+    if (clock.voice || !speaking) reportTiming(clock); else setTimeout(() => reportTiming(clock), 15000); // the voice may still be on its way
     showCaption(reply.say);
     if (!speaking) fakeSpeak(reply.say);
   } catch (err) {

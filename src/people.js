@@ -54,6 +54,7 @@ export async function removeMember(db, email, { forget = true } = {}) {
       db.prepare('DELETE FROM diary WHERE user_id = ?').bind(e),
       db.prepare('DELETE FROM journal WHERE user_id = ?').bind(e),
       db.prepare('DELETE FROM usage WHERE user_id = ?').bind(e),
+      db.prepare('DELETE FROM reply_log WHERE user_id = ?').bind(e),
     );
   }
   await db.batch(stmts);
