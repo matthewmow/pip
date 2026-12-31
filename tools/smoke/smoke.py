@@ -36,6 +36,11 @@ STEPS = [  # (name, javascript, wait ms, optional check that must be true afterw
     ('test tray', "document.getElementById('trayBtn').click(); document.querySelector('#exprs button[data-n=sad]').click()", 400, "face.current === 'sad'"),
     ('number key', "document.body.dispatchEvent(new KeyboardEvent('keydown',{key:'2',bubbles:true}))", 300, "face.current === 'happy'"),
     ('follow-up info', "followInfo()", 100, None),
+    ('sand toy', "openSandToy()", 2500, "sandView.active && sandView.grains > 100"),
+    ('sand splash', "const c=document.getElementById('sand').getBoundingClientRect(); for (const t of ['pointerdown','pointerup']) document.getElementById('sand').dispatchEvent(new PointerEvent(t,{bubbles:true,clientX:c.left+c.width/2,clientY:c.bottom-20,pointerId:1}))", 500, None),
+    ('sand away', "document.getElementById('sandClose').click()", 300, "!sandView.mode"),
+    ('hourglass', "const n=Date.now(); sandView.hourglass({startAt:n-5000,endAt:n+5000,label:'t'})", 1500, "sandView.mode === 'hourglass' && sandView.grains > 20"),
+    ('hourglass closes after', "", 9000, "!sandView.mode"),
 ]
 PAGES = ['memory', 'diary', 'journal']
 

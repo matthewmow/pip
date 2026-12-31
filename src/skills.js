@@ -21,7 +21,7 @@ export const CLOCK_FORMATS = ['12h', '24h'];
 
 // Games the app draws on screen. Claude starts one with the express tool's "game" field; the
 // browser runs it (so moves are checked and Pip can't cheat). Keep in sync with public/games.js.
-export const GAMES = ['tictactoe'];
+export const GAMES = ['tictactoe', 'sand']; // 'sand' is the sand toy (public/sandview.js)
 
 // Word games the app runs in public/wordgames.js (Claude starts them with the express "wordgame" field).
 export const WORD_GAMES = ['twenty', 'hangman', 'riddle', 'story', 'madlibs'];
@@ -165,6 +165,10 @@ export const SKILLS = [
   {
     id: 'tictactoe', name: 'Tic-tac-toe on screen', where: 'both', how: 'tool + app',
     prompt: () => 'Tic-tac-toe: when they want to play, set "game" to "tictactoe" and say something brief like "You\'re X, go first!" The board appears on your screen and the app runs the game, moves and score, so don\'t play it out in words.',
+  },
+  {
+    id: 'sand', name: 'Sand to play with on screen', where: 'both', how: 'tool + app',
+    prompt: () => 'Sand toy: when they want something to fidget with, to relax, or to play with sand, set "game" to "sand" and say something brief and inviting. Colourful sand pours onto your screen: they tilt the phone to pour it, drag a finger through it and tap to splash it. To put it away, set "stop_game". Timers already show as an hourglass of sand by themselves; no need to mention it unless asked.',
   },
   {
     id: 'video', name: 'YouTube videos and music', where: 'both', how: 'tool + app',

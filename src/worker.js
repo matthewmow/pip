@@ -194,6 +194,7 @@ const EXPRESS_TOOL = {
       },
       expect_reply: { type: 'boolean', description: 'Optional. True when you asked a question or made an offer and expect them to answer; false when the conversation has clearly ended (goodbye, thanks, that\'s all). Leave out otherwise.' },
       stop_video: { type: 'boolean', description: 'Optional. True to stop the video that is playing.' },
+      stop_game: { type: 'boolean', description: 'Optional. True to close the game on your screen (tic-tac-toe or the sand toy).' },
       quiet_minutes: { type: 'integer', description: 'Optional. They asked you to hush ("shh", "be quiet"): go quiet for this many minutes (10 unless they say). Busy mode turns off by itself after.' },
       song: { type: 'string', enum: SONGS, description: 'Optional. Play one of your songs after you speak. See Songs.' },
       outfit: { type: 'string', enum: [...OUTFITS, 'none'], description: 'Optional. Put on a holiday outfit (a hat) when asked, or "none" to take it off. See Holidays.' },
@@ -306,6 +307,7 @@ export function parseReply(data) {
   const vid = youtubeId(input.video?.url);
   if (vid) reply.video = { id: vid, title: typeof input.video.title === 'string' ? input.video.title.trim().slice(0, 100) : '' };
   if (input.stop_video === true) reply.stopVideo = true;
+  if (input.stop_game === true) reply.stopGame = true;
   if (input.camera === true) reply.camera = true;
   const entry = cleanEntry(input.journal?.text);
   if (entry) reply.journal = entry;

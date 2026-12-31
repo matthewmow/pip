@@ -19,6 +19,8 @@ import { MOMENTS, dueMoments, markFired } from './moments.js';
 import { createMeditation } from './meditation.js';
 import { HOLIDAYS, outfitFor, chooseOutfit, msToCountdown } from './holidays.js';
 import { SONGS, parseScore } from './songs.js';
+import { createSandView } from './sandview.js';
+import { GRAIN_SIZES, DEFAULT_GRAIN } from './sand.js';
 
 const $ = id => document.getElementById(id);
 const bottom = $('bottom'), caption = $('caption'), tray = $('tray');
@@ -82,7 +84,9 @@ function topInset() {
   return topNow;
 }
 // Video in landscape: the video takes the left half and Pip the right (see .video in styles.css).
-const videoSplit = () => videoOn && landscapePhone.matches;
+// The sand (hourglass timer or sand toy) does the same.
+let sandView = null;
+const videoSplit = () => (videoOn || !!sandView?.mode) && landscapePhone.matches;
 let sideNow = 0, sideAt = 0;
 function sideInset() {
   const now = performance.now();
@@ -313,6 +317,7 @@ function maybeRing() {
   if (!priv) life.interact();
   hush();
   const isTimer = r.kind === 'timer';
+  if (sandView.mode === 'hourglass') closeSand();
   const title = isTimer ? (r.focus ? 'Break time!' : "Time's up!") : r.text;
   const line = isTimer ? (r.focus ? 'Break time! Nice focus session.' : `Time's up! ${r.text}.`) : `Hey! Reminder: ${r.text}.`;
   focusing = false; face.prop('headphones', dnd); countdownShown = false;
@@ -367,11 +372,13 @@ setInterval(() => {
   if (!holding && signUntil) { signUntil = 0; if (!countdownShown) face.sign(null); }
   const t = reminders.list.filter(r => r.kind === 'timer' && !r.firedAt && r.dueAt > reminders.now()).sort((a, b) => a.dueAt - b.dueAt)[0];
   if (t) {
-    if (!holding) face.sign(`${mmss(t.dueAt - reminders.now())} · ${t.text}`);
+    const glass = showHourglass(t); // the screen becomes an hourglass, so no countdown sign
+    if (!holding) face.sign(glass ? null : `${mmss(t.dueAt - reminders.now())} · ${t.text}`);
     countdownShown = true;
     if (t.focus && !focusing) { focusing = true; life.stop(); face.prop('headphones', true); }
   } else if (countdownShown) {
     countdownShown = false; if (!holding) face.sign(null);
+    if (sandView.mode === 'hourglass') closeSand();
     if (focusing) { focusing = false; face.prop('headphones', dnd); }
   }
 }, 1000);
@@ -453,6 +460,8 @@ function applyReply(reply) {
   if (reply.act === 'goodnight') { followUp = null; afterTalking(() => { if (!busy && !mic) { life.sleepNow(); face.prop('cap'); } }); }
   if (reply.sign) holdSign(reply.sign);
   if (reply.game === 'tictactoe') setTimeout(() => ttt.start(), 600);
+  if (reply.game === 'sand') setTimeout(() => openSandToy(), 600);
+  if (reply.stopGame) { if (ttt.active) ttt.close(); if (sandView.active) closeSand(); }
   if (reply.wordgame) setTimeout(() => wg.apply(reply.wordgame), 500);
   if (reply.video) showVideo(reply.video);
   if (reply.videoMissing) setTimeout(() => quickLine("Hmm, that video won't play here. Want me to find another?"), 2500);
@@ -820,7 +829,7 @@ const ttt = createTicTacToe({
   face,
   say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
-  onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
+  onChange: on => { gameOn = ttt.active || wg.active || !!sandView?.active; if (on) { life.stop(); hush(); } },
   onEnd: ({ result, score }) => { heldActivity = `playing tic-tac-toe with them (${result}; ${score})`; },
 });
 window.ttt = ttt;
@@ -829,7 +838,7 @@ const wg = createWordGames({
   say: (line, act) => { quickLine(line, act); armForGame(); },
   sign: text => holdSign(text, 6000),
   ask: text => send(text),
-  onChange: on => { gameOn = ttt.active || wg.active; if (on) { life.stop(); hush(); } },
+  onChange: on => { gameOn = ttt.active || wg.active || !!sandView?.active; if (on) { life.stop(); hush(); } },
   onEnd: ({ title, result }) => { heldActivity = `playing ${title} with them (${result})`; },
 });
 window.wg = wg;
@@ -860,6 +869,64 @@ setInterval(() => {
     face.hide(0);
     if (!face.speaking) face.look(Math.random() < .12 ? 0 : -.75, 0, 1500);
   } else if (!face.speaking) face.hide(.62); // portrait: stay peeking even after a little performance
+}, 1000);
+
+// ---------- sand: the hourglass timer and the sand toy ----------
+// Both draw on their own canvas (sandview.js, physics in sand.js). In portrait the sand fills the
+// screen and Pip peeks up from the bottom, watching it; in landscape it takes the left half and Pip
+// the right, like a video.
+const SAND_PEEK = 150; // px of peeking eyes kept clear below the sand in portrait
+function sandArea() {
+  const fc = $('face'), W = fc.clientWidth || innerWidth, H = fc.clientHeight || innerHeight;
+  const bar = $('top'), barBottom = bar.offsetTop + bar.offsetHeight;
+  if (landscapePhone.matches) return { x: 12, y: 10, w: W / 2 - 18, h: H - 10 - 72 };
+  const y = barBottom + 8;
+  return { x: 0, y, w: W, h: H - y - bottom.offsetHeight - SAND_PEEK };
+}
+const grainSize = () => (GRAIN_SIZES[store.get('rf_grain')] ? store.get('rf_grain') : DEFAULT_GRAIN);
+const hourglassOn = () => store.get('rf_hourglass') !== 'off';
+sandView = createSandView({
+  canvas: $('sand'), area: sandArea, grain: grainSize,
+  color: () => COLORS[face.color] || COLORS.cyan,
+  mayAskMotion: () => wake.state !== 'armed', // one permission prompt per tap: the mic's comes first
+  onTouch: () => { touch(); },
+});
+window.sandView = sandView;
+const sandSeen = new Map(); // timer id -> when this screen first saw it, if the timer has no start time
+function showHourglass(t) {
+  if (!hourglassOn() || videoOn || sandView.active || cameraOn) { if (sandView.mode === 'hourglass') closeSand(); return false; }
+  if (!sandSeen.has(t.id)) sandSeen.set(t.id, Date.now());
+  const startAt = Math.min(t.createdAt || sandSeen.get(t.id), t.dueAt);
+  if (sandView.mode !== 'hourglass' || sandView.timer?.endAt !== t.dueAt) { sandView.hourglass({ startAt, endAt: t.dueAt, label: t.text }); sandLayout(); }
+  return true;
+}
+function openSandToy() {
+  if (videoOn) closeVideo();
+  sandView.toy();
+  gameOn = true; life.stop(); hush();
+  $('sandClose').hidden = false;
+  sandLayout();
+  if (sandView.needsTap) setTimeout(() => { if (sandView.active) showCaption('Touch the sand, then tilt the phone to pour it!'); }, 2500);
+}
+function closeSand() {
+  if (!sandView.mode) return;
+  sandView.close();
+  $('sandClose').hidden = true;
+  gameOn = ttt.active || wg.active;
+  if (!videoOn) face.hide(0);
+}
+function sandLayout() {
+  if (!sandView.mode) return;
+  if (videoSplit()) { face.hide(0); if (!face.speaking) face.look(Math.random() < .12 ? 0 : -.75, .1, 1500); }
+  else if (!face.speaking) { face.hide(.62); face.look((Math.random() - .5) * .4, -.9, 1500); }
+}
+$('sandClose').onclick = () => closeSand();
+window.openSandToy = openSandToy; window.closeSand = closeSand; window.sandLayout = sandLayout;
+setInterval(() => {
+  if (!sandView.mode) return;
+  sandLayout();
+  if (sandView.mode === 'hourglass' && Date.now() > sandView.timer.endAt + 3000) closeSand(); // a tray test glass
+  if (sandView.active && sandView.idleMs > 10 * 60 * 1000) closeSand(); // left alone for ten minutes
 }, 1000);
 
 // The weather outside (Open-Meteo via the Worker): rain or snow falls past the face, and Pip
@@ -1310,6 +1377,8 @@ function fillSheet() {
   $('followupField').hidden = !voice.canListen;
   $('wakeSensField').hidden = !voice.canListen || !wakeSupported();
   $('wakeSens').value = wakeSensitivity();
+  $('grainSize').value = grainSize();
+  $('hourglass').checked = hourglassOn();
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -1321,7 +1390,11 @@ $('settingsBtn').onclick = () => {
   (account.mode === 'access' ? personaSel : $('token')).focus();
 };
 sheet.addEventListener('click', ev => { if (ev.target === sheet) closeSettings(); });
-addEventListener('keydown', ev => { if (ev.key === 'Escape' && !sheet.classList.contains('hidden')) closeSettings(); });
+addEventListener('keydown', ev => {
+  if (ev.key !== 'Escape') return;
+  if (!sheet.classList.contains('hidden')) closeSettings();
+  else if (sandView.active) closeSand();
+});
 $('settingsForm').addEventListener('submit', async ev => {
   ev.preventDefault();
   if (account.mode !== 'access') store.set('rf_token', $('token').value.trim());
@@ -1344,12 +1417,14 @@ $('settingsForm').addEventListener('submit', async ev => {
 // On/off switches take effect (and sync) the moment they're flipped; no need to press Save.
 for (const [id, apply] of [
   ['sounds', on => store.set('rf_sounds', on ? '' : 'off')],
+  ['hourglass', on => { store.set('rf_hourglass', on ? '' : 'off'); if (!on && sandView.mode === 'hourglass') closeSand(); }],
   ['followup', on => { store.set('rf_followup', on ? 'on' : 'off'); if (!on) followUp = null; }],
   ['speakReplies', on => { store.set('rf_speak', on ? '' : 'off'); if (!on) hush(); }],
   ['nudges', on => { if (on && store.get('rf_nudges') !== 'on') store.set('rf_lastnudge', String(Date.now())); store.set('rf_nudges', on ? 'on' : ''); }],
 ]) {
   $(id).addEventListener('change', ev => { apply(ev.target.checked); if (synced) saveSyncedSettings(); });
 }
+$('grainSize').addEventListener('change', ev => { store.set('rf_grain', ev.target.value === DEFAULT_GRAIN ? '' : ev.target.value); });
 $('wakeSens').addEventListener('change', ev => {
   const level = ev.target.value;
   store.set('rf_wakesens', level === DEFAULT_SENSITIVITY ? '' : level);
@@ -1395,6 +1470,8 @@ $('meetAgain').onclick = () => { closeSettings(); hush(); endConversation(); his
 // Only the owner sees the test tools (expressions, behaviours, keyboard shortcuts), not invited testers.
 const testTools = () => account.owner && !notInvited;
 trayUI = createTray({ face, life, tray, canUse: testTools });
+$('sandBtn').onclick = () => (sandView.active ? closeSand() : openSandToy());
+$('glassBtn').onclick = () => { const now = Date.now(); sandView.hourglass({ startAt: now, endAt: now + 60000, label: 'test' }); sandLayout(); };
 function showTestTools() { trayUI?.show(); }
 $('msg').addEventListener('focus', () => touch());
 
