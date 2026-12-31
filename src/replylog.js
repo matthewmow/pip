@@ -14,6 +14,22 @@ export async function logServerSide(db, uid, id, { at, profile, model, ms = {}, 
       num(usage.input_tokens, 1e7), num(usage.cache_read_input_tokens, 1e7), num(usage.output_tokens, 1e7)).run();
 }
 
+// The wake word's few-minute report from a screen (wake.takeStats() plus device). Skipped when the
+// wake word was off the whole time.
+export async function logWake(db, uid, body, profile = 'home', now = Date.now()) {
+  if (!body || typeof body !== 'object') return false;
+  const secs = v => num(v, 86400) ?? 0, n = v => num(v, 100000) ?? 0;
+  const listening = secs(body.listening), paused = secs(body.paused), armed = secs(body.armed);
+  if (!listening && !paused && !armed) return true;
+  const device = typeof body.device === 'string' ? body.device.replace(/[^\w ]/g, '').slice(0, 24) : null;
+  const sensitivity = ['normal', 'high', 'max'].includes(body.sensitivity) ? body.sensitivity : null;
+  const gain = Number.isFinite(Number(body.gain)) ? Math.min(100, Math.max(0, Number(body.gain))) : null;
+  await db.prepare(`INSERT INTO wake_log (user_id, device, at, profile, sensitivity, listening_s, paused_s, armed_s, speech, wakes, refused, gain)
+    VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)`)
+    .bind(uid, device, now, profile, sensitivity, listening, paused, armed, n(body.speech), n(body.wakes), n(body.refused), gain).run();
+  return true;
+}
+
 // From the screen: { id, via, device, heard, voice }.
 export async function logScreenSide(db, uid, body, now = Date.now()) {
   if (!validLogId(body?.id)) return false;

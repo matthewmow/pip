@@ -30,11 +30,49 @@ const RATE = 16000;
 // "Hey Pip" alone is short, so it gets a little help (Dec 7: it sometimes took three tries): a boost
 // (:) and a lower per-phrase threshold (#) than the global one. Lower the threshold further if it
 // still misses; raise it if Pip wakes up to things nobody said.
-export const HEY_PIP_BOOST = 2.5, HEY_PIP_THRESHOLD = 0.15;
-export const KEYWORDS = [
-  ...['▁HE Y ▁PI P', '▁HE Y ▁P E P', '▁HE Y ▁PI T', '▁HI ▁PI P', '▁HA Y ▁PI P', '▁HE Y ▁PI B']
-    .map(t => `${t} :${HEY_PIP_BOOST} #${HEY_PIP_THRESHOLD} @HEY_PIP`),
-].join('\n');
+//
+// Sensitivity (a per-device setting, Dec 31): how readily "Hey Pip" counts. Higher hears quieter and
+// sloppier "Hey Pip"s, and wakes by mistake a little more often. 'normal' is the Dec 7 tuning.
+export const SENSITIVITY = {
+  normal: { boost: 2.5, threshold: 0.15 },
+  high: { boost: 3, threshold: 0.1 },
+  max: { boost: 3.5, threshold: 0.06 },
+};
+export const DEFAULT_SENSITIVITY = 'high';
+const SPELLINGS = ['▁HE Y ▁PI P', '▁HE Y ▁P E P', '▁HE Y ▁PI T', '▁HI ▁PI P', '▁HA Y ▁PI P', '▁HE Y ▁PI B'];
+export function keywordsFor(level = DEFAULT_SENSITIVITY) {
+  const { boost, threshold } = SENSITIVITY[level] || SENSITIVITY[DEFAULT_SENSITIVITY];
+  return SPELLINGS.map(t => `${t} :${boost} #${threshold} @HEY_PIP`).join('\n');
+}
+export const HEY_PIP_BOOST = SENSITIVITY.normal.boost, HEY_PIP_THRESHOLD = SENSITIVITY.normal.threshold;
+export const KEYWORDS = keywordsFor('normal');
+
+// Quiet speech is turned up before the detector hears it (the model was trained on ordinary speaking
+// levels; a soft voice across a desk is several times quieter). The gain follows the loudness of
+// recent speech, not the silence between it, so a quiet room isn't amplified into noise.
+export const GAIN = { target: 0.06, max: 6, speechOver: 3, minSpeech: 0.003 };
+export function createLeveler(g = GAIN) {
+  let noise = 0.01, speech = g.target, gain = 1;
+  return {
+    get gain() { return gain; },
+    // rms of this chunk; returns { gain, speaking } and updates the estimates.
+    track(rms) {
+      noise = rms < noise ? noise * 0.9 + rms * 0.1 : noise * 0.999 + rms * 0.001; // falls fast, rises slowly
+      const speaking = rms > Math.max(g.minSpeech, noise * g.speechOver);
+      if (speaking) speech = speech * 0.8 + rms * 0.2;
+      const want = Math.min(g.max, Math.max(1, g.target / Math.max(speech, 1e-4)));
+      gain += (want - gain) * 0.2;
+      return { gain, speaking };
+    },
+    // Apply the gain with a soft limit, so a loud moment can't clip into garbage.
+    apply(samples) {
+      if (gain <= 1.01) return samples;
+      const out = new Float32Array(samples.length);
+      for (let i = 0; i < samples.length; i++) out[i] = Math.tanh(samples[i] * gain);
+      return out;
+    },
+  };
+}
 export const KEYWORD_SCORE = 2;
 export const KEYWORD_THRESHOLD = 0.2;
 
@@ -109,14 +147,23 @@ export async function createSpotter({ keywords = KEYWORDS, threshold = KEYWORD_T
   };
 }
 
-export function createWake({ onWake = () => {}, onBang = () => {}, onState = () => {}, keywords = KEYWORDS, threshold = KEYWORD_THRESHOLD } = {}) {
+export function createWake({ onWake = () => {}, onBang = () => {}, onState = () => {}, sensitivity = DEFAULT_SENSITIVITY, threshold = KEYWORD_THRESHOLD } = {}) {
   let spotter = null, media = null, ctx = null, node = null, src = null;
   let state = 'off', wanted = false, lastWake = 0, lastBang = 0, avg = 0;
+  let keywords = keywordsFor(sensitivity);
+  const leveler = createLeveler();
+  // Numbers for the wake log (app.js sends them every few minutes): time in each state, how much
+  // speech the mic heard, wakes, and refused reopens. A miss shows up as speech heard with no wake;
+  // a deaf Pip as time spent 'armed' (waiting for a tap).
+  let stats = null, since = Date.now(), speechRun = 0;
+  const resetStats = () => { stats = { ms: {}, speech: 0, wakes: 0, refused: 0, gainSum: 0, gainN: 0 }; };
+  resetStats();
+  const tally = () => { const now = Date.now(); stats.ms[state] = (stats.ms[state] || 0) + (now - since); since = now; };
   // Bumped by pause() and stop(). A start() still waiting on the mic or the model checks it, so a
   // pause that lands mid-start (hold-to-talk on the same tap that arms the wake word) isn't undone
   // by the start finishing afterwards and holding the mic while Pip talks.
   let gen = 0;
-  const set = s => { if (s !== state) { state = s; onState(s); } };
+  const set = s => { if (s !== state) { tally(); state = s; onState(s); } };
 
   async function ensureSpotter() {
     spotter ??= await createSpotter({ keywords, threshold });
@@ -132,13 +179,20 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
     avg = avg * 0.95 + rms * 0.05;
 
     if (!spotter || state !== 'listening') return;
-    const heard = spotter.feed(downsample(new Float32Array(raw), ctx.sampleRate));
-    if (heard.length && Date.now() - lastWake > 1500) { lastWake = Date.now(); onWake(heard[0]); }
+    const { gain, speaking } = leveler.track(rms);
+    stats.gainSum += gain; stats.gainN++;
+    // A burst of speech: about a third of a second or more (a 4096-sample chunk is ~0.1-0.25 s).
+    const chunkMs = raw.length / ctx.sampleRate * 1000;
+    if (speaking) { speechRun += chunkMs; if (speechRun >= 300 && speechRun - chunkMs < 300) stats.speech++; } else speechRun = 0;
+    const heard = spotter.feed(leveler.apply(downsample(new Float32Array(raw), ctx.sampleRate)));
+    if (heard.length && Date.now() - lastWake > 1500) { lastWake = Date.now(); stats.wakes++; onWake(heard[0]); }
   }
 
   async function openMic() {
     audioMode('record'); // tell Safari before the mic opens, so playback can be put back afterwards
-    media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: true, autoGainControl: true } });
+    // No noise suppression: it is tuned for calls and can cut a soft voice the detector needs.
+    // Pip never talks while this mic is open, so echo cancellation has nothing to cancel either way.
+    media = await navigator.mediaDevices.getUserMedia({ audio: { channelCount: 1, echoCancellation: true, noiseSuppression: false, autoGainControl: true } });
     if (!ctx) {
       const AC = window.AudioContext || window.webkitAudioContext;
       try { ctx = new AC({ sampleRate: RATE }); } catch { ctx = new AC(); }
@@ -162,6 +216,23 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
 
   return {
     get state() { return state; },
+    get sensitivity() { return sensitivity; },
+    // Change how readily "Hey Pip" counts. The detector is rebuilt with the new phrases.
+    async setSensitivity(level) {
+      if (!SENSITIVITY[level] || level === sensitivity) return;
+      sensitivity = level; keywords = keywordsFor(level);
+      const old = spotter;
+      spotter = null;
+      if (old) { spotter = await createSpotter({ keywords, threshold }); old.free(); }
+    },
+    // Numbers since the last call (seconds in each state, speech bursts, wakes, refusals, average gain).
+    takeStats() {
+      tally();
+      const s = stats, secs = k => Math.round((s.ms[k] || 0) / 1000);
+      resetStats();
+      return { listening: secs('listening'), paused: secs('paused'), armed: secs('armed') + secs('error'), loading: secs('loading'), off: secs('off'),
+        speech: s.speech, wakes: s.wakes, refused: s.refused, gain: s.gainN ? Math.round(s.gainSum / s.gainN * 10) / 10 : null, sensitivity };
+    },
     async start() {
       wanted = true;
       if (state === 'listening') return true;
@@ -180,6 +251,7 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
         return true;
       } catch (err) {
         if (g !== gen) { closeMic(); return false; } // already paused or stopped: that state stands
+        if (err?.name === 'NotAllowedError') stats.refused++;
         console.error('wake word failed:', err);
         closeMic();
         set('error');
@@ -202,7 +274,7 @@ export function createWake({ onWake = () => {}, onBang = () => {}, onState = () 
       if (!wanted || state !== 'paused') return false;
       try { return await this.start(); }
       // Refused outside a gesture: wait for the next tap rather than giving up for good.
-      catch (err) { if (err?.name === 'NotAllowedError') { set('armed'); return false; } throw err; }
+      catch (err) { if (err?.name === 'NotAllowedError') { stats.refused++; set('armed'); return false; } throw err; }
     },
     stop() { wanted = false; gen++; closeMic(); set('off'); },
   };

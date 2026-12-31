@@ -20,7 +20,7 @@ import { profileFrom, cleanScope } from './profiles.js';
 import { SKILLS, EYE_COLORS, OUTFITS, SONGS, GAMES, WORD_GAMES, CLOCK_FORMATS, skillsPrompt, randomThrow, cleanWordGameReply, cleanWordGameState, wordGamePrompt } from './skills.js';
 import { getWeather, describe as describeWeather } from './weather.js';
 import { listDiary, latestEntry, daysToWrite, writeEntry } from './diary.js';
-import { logServerSide, logScreenSide } from './replylog.js';
+import { logServerSide, logScreenSide, logWake } from './replylog.js';
 
 // Emotions Claude may choose. Keep in sync with EXPR in public/face.js.
 // ("listening" is left out: the app sets it itself while the mic is open.)
@@ -800,6 +800,16 @@ async function timingApi(request, env) {
   return ok ? new Response(null, { status: 204 }) : json({ error: 'Bad timing.' }, 400);
 }
 
+// POST /api/wakestats — the wake word's few-minute report from a screen (replylog.js).
+async function wakeStatsApi(request, env) {
+  if (request.method !== 'POST') return json({ error: 'Use POST' }, 405);
+  const who = await whoIs(request, env);
+  if (who.error) return who.error;
+  if (!env.DB) return new Response(null, { status: 204 });
+  const ok = await logWake(env.DB, who.uid, await request.json().catch(() => null), profileFrom(request)).catch(err => { console.error('wake stats save failed:', err); return false; });
+  return ok ? new Response(null, { status: 204 }) : json({ error: 'Bad stats.' }, 400);
+}
+
 async function weatherApi(request, env) {
   const who = await whoIs(request, env);
   if (who.error) return who.error;
@@ -869,6 +879,7 @@ export default {
     if (pathname === '/api/tts') return ttsApi(request, env, ctx);
     if (pathname === '/api/weather') return weatherApi(request, env);
     if (pathname === '/api/timing') return timingApi(request, env);
+    if (pathname === '/api/wakestats') return wakeStatsApi(request, env);
     if (pathname === '/api/journal' || pathname.startsWith('/api/journal/')) return journalApi(request, env, pathname);
     if (pathname === '/api/diary') return diaryApi(request, env);
     if (pathname === '/api/reminders' || pathname.startsWith('/api/reminders/')) return remindersApi(request, env, pathname);

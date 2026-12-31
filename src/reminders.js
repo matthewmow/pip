@@ -233,6 +233,7 @@ export async function tidyUp(db, now = Date.now()) {
   await db.batch([
     db.prepare('DELETE FROM presence WHERE last_seen < ?').bind(now - 7 * DAY),
     db.prepare('DELETE FROM reply_log WHERE at < ?').bind(now - 14 * DAY),
+    db.prepare('DELETE FROM wake_log WHERE at < ?').bind(now - 14 * DAY),
     db.prepare('DELETE FROM usage WHERE day < ?').bind(new Date(now - 60 * DAY).toISOString().slice(0, 10)),
     db.prepare('DELETE FROM reminders WHERE (done_at IS NOT NULL AND done_at < ?1) OR due_at < ?1').bind(now - 30 * DAY),
   ]);
