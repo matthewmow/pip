@@ -63,10 +63,23 @@ function bottomInset() {
   const full = bottom.offsetHeight * 0.9;
   if (!landscapePhone.matches) { insetNow = null; return full; }
   const now = performance.now();
-  const target = bottom.classList.contains('tucked') ? 0 : full; // tucked: the caption floats over the face
+  // tucked: only a caption on screen keeps some room, so its words never sit on the eyes
+  const cap = $('caption'), capRoom = cap.classList.contains('show') && cap.textContent ? cap.offsetHeight + 20 : 0;
+  const target = bottom.classList.contains('tucked') ? capRoom : full;
   insetNow = insetNow === null ? target : easeToward(insetNow, target, now - insetAt);
   insetAt = now;
   return insetNow;
+}
+// Landscape: the row of buttons at the top takes room too, so the eyes (and the clock above them)
+// sit below it instead of under it. When the row tucks away with the typing row, the face grows back.
+let topNow = null, topAt = 0;
+function topInset() {
+  if (!landscapePhone.matches) { topNow = null; return 0; }
+  const bar = $('top'), now = performance.now();
+  const target = bar.classList.contains('tucked') ? 0 : bar.offsetTop + bar.offsetHeight + 4;
+  topNow = topNow === null ? target : easeToward(topNow, target, now - topAt);
+  topAt = now;
+  return topNow;
 }
 // Video in landscape: the video takes the left half and Pip the right (see .video in styles.css).
 const videoSplit = () => videoOn && landscapePhone.matches;
@@ -81,7 +94,7 @@ function sideInset() {
 const testBuild = isTestBuild(location.hostname);
 let trayUI = null; // the test tray (tray.js), built further down
 const face = createFace($('face'), {
-  bottomInset, sideInset, outline: testBuild,
+  bottomInset, topInset, sideInset, outline: testBuild,
   onChange: name => trayUI?.paintChips(name),
   color: store.get('rf_color'),
 });
@@ -1436,11 +1449,13 @@ function maybeReloadForUpdate() {
 // Landscape desk display: tuck the typing row away when nothing needs it (rules in layout.js).
 function updateTuck() {
   const typing = !!$('msg').value || document.activeElement === $('msg');
-  bottom.classList.toggle('tucked', barTucked({
+  const tuck = barTucked({
     landscape: landscapePhone.matches, now: Date.now(), lastTouch, busy, listening: !!mic, ringing: !!ringing,
     playing: !!(gameOn || videoOn), typing,
     panelOpen: !tray.classList.contains('hidden') || !sheet.classList.contains('hidden'),
-  }));
+  });
+  bottom.classList.toggle('tucked', tuck);
+  $('top').classList.toggle('tucked', tuck); // the buttons go too: a tap anywhere brings both back
 }
 setInterval(updateTuck, 250);
 landscapePhone.addEventListener('change', () => { updateTuck(); if (videoOn) face.hide(videoSplit() ? 0 : .62); });
