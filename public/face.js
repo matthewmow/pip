@@ -83,6 +83,8 @@ function targetFor(name, eye) {
 export function createFace(canvas, opts = {}) {
   const ctx = canvas.getContext('2d');
   const bottomInset = opts.bottomInset || (() => 0);
+  // Room taken from the top, e.g. the row of buttons in landscape, so nothing sits over the eyes.
+  const topInset = opts.topInset || (() => 0);
   // Room taken from the sides, e.g. a video on one half of a landscape screen: the face then centres
   // and sizes itself in what is left.
   const sideInset = opts.sideInset || (() => ({ left: 0, right: 0 }));
@@ -216,7 +218,11 @@ export function createFace(canvas, opts = {}) {
     }
   }
 
-  const areaH = () => Math.max(160, H - bottomInset());
+  // The face lives in the band between the top and bottom insets: areaTop() is where it starts.
+  let topNow = 0;
+  const areaTop = () => (topNow = topInset());
+  const areaH = () => Math.max(160, H - areaTop() - bottomInset());
+  const midY = aH => topNow + aH / 2;
   const areaX = () => { const { left = 0, right = 0 } = sideInset(); return { cx: (left + W - right) / 2, w: Math.max(200, W - left - right) }; };
 
   function draw(now) {
@@ -225,7 +231,7 @@ export function createFace(canvas, opts = {}) {
     const aH = areaH(), ax = areaX(), s = Math.min(ax.w / 620, aH / 440);
     const breath = Math.sin(t * (slow ? 1.1 : 1.8)) * (slow ? 6 : 3), bob = Math.sin(t * 3.2) * 5 * cur.bob;
     const fo = fxOffsets(now);
-    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, aH / 2 * dpr);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, midY(aH) * dpr);
     const ck = clk.a, peek = clockPeek(now);
     if (ck > .02) {
       // the clock steps aside for a sign or a thought bubble hanging above the face
@@ -608,7 +614,7 @@ export function createFace(canvas, opts = {}) {
       x += (hand.tx - x) * k; y += (hand.ty - y) * k; rot = -.9 * k - .2;
     }
     ctx.save();
-    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, aH / 2 * dpr);
+    ctx.setTransform(s * dpr, 0, 0, s * dpr, ax.cx * dpr, midY(aH) * dpr);
     ctx.translate(x, y); ctx.rotate(rot);
     ctx.shadowColor = col; ctx.shadowBlur = 14;
     ctx.fillStyle = col; ctx.globalAlpha = .25;
@@ -728,7 +734,7 @@ export function createFace(canvas, opts = {}) {
   function pointerAt(ev) {
     const a = areaH(), ax = areaX();
     pX = Math.max(-1, Math.min(1, (ev.clientX - ax.cx) / (ax.w / 2)));
-    pY = Math.max(-1, Math.min(1, (ev.clientY - a / 2) / (a / 2)));
+    pY = Math.max(-1, Math.min(1, (ev.clientY - midY(a)) / (a / 2)));
     lastPtr = performance.now();
   }
   function poke() {

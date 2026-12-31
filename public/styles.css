@@ -53,11 +53,14 @@ button.primary { background: rgba(94, 242, 255, .25); border-color: rgba(94, 242
   padding: 12px max(12px, env(safe-area-inset-left)) calc(12px + env(safe-area-inset-bottom));
   background: linear-gradient(rgba(0, 0, 0, 0), rgba(0, 0, 0, .85) 30%);
 }
-/* Landscape on a phone is a desk display: the typing row tucks away when idle (see layout.js), and
+/* Landscape on a phone is a desk display: the typing row and the top buttons tuck away when idle
+   (see layout.js; a tap brings them back), and
    the caption stays, floating over the bottom of the face. Portrait never matches this. */
 @media (orientation: landscape) and (max-height: 520px) {
   #chat { max-height: 80px; overflow: hidden; transition: max-height .35s ease, opacity .35s ease; }
   #bottom.tucked #chat { max-height: 0; opacity: 0; pointer-events: none; }
+  #top { transition: opacity .35s ease; }
+  #top.tucked { opacity: 0; pointer-events: none; }
 }
 #caption {
   max-width: 640px; margin: 0 auto 10px; min-height: 1.4em; text-align: center;

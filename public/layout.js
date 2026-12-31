@@ -5,7 +5,7 @@
 
 export const TUCK_AFTER_MS = 8000; // idle time before the typing row goes
 
-// Should the typing row be tucked away right now?
+// Should the typing row (and the buttons along the top) be tucked away right now?
 export function barTucked({ landscape, now, lastTouch, busy, listening, ringing, playing, panelOpen, typing }) {
   if (!landscape) return false;
   if (busy || listening || ringing || playing || panelOpen || typing) return false;
