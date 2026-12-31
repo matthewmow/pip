@@ -22,5 +22,5 @@ test('winner, draw and Pip always takes a win', () => {
 });
 
 test('games Claude can start are the ones the app runs', () => {
-  assert.deepEqual(GAMES, ['tictactoe']);
+  assert.deepEqual(GAMES, ['tictactoe', 'sand']);
 });

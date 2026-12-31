@@ -15,6 +15,8 @@
 </head>
 <body>
 <canvas id="face" aria-label="Animated robot face"></canvas>
+<canvas id="sand" aria-label="Sand" hidden></canvas>
+<button type="button" id="sandClose" class="sand-close" aria-label="Put the sand away" hidden>×</button>
 <div id="build" aria-hidden="true"></div>
 
 <div id="top">
@@ -71,6 +73,8 @@
       <button id="autoBtn">Auto-cycle</button>
       <button id="followBtn" class="on">Follow touch</button>
       <button id="fsBtn">Full screen</button>
+      <button id="sandBtn">Sand</button>
+      <button id="glassBtn">Hourglass 1 min</button>
     </div>
     <div class="lbl" id="timing">Last reply: nothing yet</div>
   </div>
@@ -142,6 +146,15 @@
           <option value="normal">Normal: only a clear “Hey Pip”</option>
           <option value="high">Sensitive: hears a softer voice</option>
           <option value="max">Very sensitive: hears a whisper, may wake by mistake</option>
+        </select>
+      </div>
+      <label class="check"><input id="hourglass" type="checkbox"> Show timers as an hourglass</label>
+      <div class="fields">
+        <label for="grainSize">Sand grains (hourglass and sand toy)</label>
+        <select id="grainSize">
+          <option value="fine">Fine</option>
+          <option value="medium">Medium</option>
+          <option value="chunky">Chunky</option>
         </select>
       </div>
       <label id="followupField" class="check"><input id="followup" type="checkbox"> Keep listening for a follow-up after Pip talks (no “Hey Pip” needed)</label>
