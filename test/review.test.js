@@ -25,6 +25,7 @@ test('removing a person clears every table that holds their data (any new table 
     await saveSubscription(db, uid, `https://push.example/${uid === 'owner' ? 'owner' : 'ellie'}-endpoint`);
     db.raw.prepare("INSERT INTO diary (user_id, profile, day, text, messages, created_at) VALUES (?, 'home', '2026-12-01', 'x', 2, 1)").run(uid);
     db.raw.prepare('INSERT INTO reply_log (id, user_id, at) VALUES (?, ?, 1)').run(`log-${uid}`, uid);
+    db.raw.prepare('INSERT INTO wake_log (user_id, at) VALUES (?, 1)').run(uid);
   }
   await addMember(db, ellie, 'Ellie');
   await removeMember(db, ellie);
@@ -131,4 +132,14 @@ test('Haiku answers without hidden thinking; if the API ever refuses that, the r
   try { assert.equal((await (await worker.fetch(req(), env, {})).json()).say, 'Hi!'); } finally { console.error = errors; }
   assert.equal(sent.length, 2);
   assert.equal(sent[1].thinking, undefined, 'asked again without it');
+});
+
+test('wake log: one row per report, numbers only, nothing when the wake word was off', async () => {
+  const { logWake } = await import('../src/replylog.js');
+  const db = await makeDB();
+  assert.equal(await logWake(db, 'owner', { listening: 280, paused: 15, armed: 5, speech: 12, wakes: 3, refused: 1, gain: 2.4, sensitivity: 'high', device: 'iPhone app' }, 'work', 5000), true);
+  assert.equal(await logWake(db, 'owner', { listening: 0, paused: 0, armed: 0, off: 300 }), true); // off all along: nothing saved
+  assert.equal(await logWake(db, 'owner', null), false);
+  const rows = db.raw.prepare('SELECT * FROM wake_log').all().map(r => ({ ...r }));
+  assert.deepEqual(rows, [{ user_id: 'owner', device: 'iPhone app', at: 5000, profile: 'work', sensitivity: 'high', listening_s: 280, paused_s: 15, armed_s: 5, speech: 12, wakes: 3, refused: 1, gain: 2.4 }]);
 });

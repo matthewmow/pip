@@ -136,6 +136,14 @@
     <div id="voiceFields" class="fields">
       <label class="check"><input id="speakReplies" type="checkbox"> Speak replies out loud</label>
       <label class="check"><input id="sounds" type="checkbox"> Sound effects (hiccups, sneezes, pops, dance music)</label>
+      <div id="wakeSensField" class="fields">
+        <label for="wakeSens">How easily “Hey Pip” wakes me (this device)</label>
+        <select id="wakeSens">
+          <option value="normal">Normal: only a clear “Hey Pip”</option>
+          <option value="high">Sensitive: hears a softer voice</option>
+          <option value="max">Very sensitive: hears a whisper, may wake by mistake</option>
+        </select>
+      </div>
       <label id="followupField" class="check"><input id="followup" type="checkbox"> Keep listening for a follow-up after Pip talks (no “Hey Pip” needed)</label>
       <label for="voiceSel">Voice</label>
       <div class="voice-row">

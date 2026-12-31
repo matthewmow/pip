@@ -6,7 +6,7 @@ import { createFace, EMOTIONS, COLORS } from './face.js';
 import * as voice from './voice.js';
 import { createLife } from './personality.js';
 import { createReminders } from './reminders.js';
-import { createWake, wakeSupported } from './wake.js';
+import { createWake, wakeSupported, SENSITIVITY, DEFAULT_SENSITIVITY } from './wake.js';
 import { createSounds } from './sounds.js';
 import { hookSounds } from './sound-hooks.js';
 import { createTray } from './tray.js';
@@ -938,12 +938,33 @@ function restyle({ color, personality }) {
 // default and per device. Paused while Pip listens or talks, and in busy or privacy mode.
 const wakeBtn = $('wakeBtn');
 let wakeOn = store.get('rf_wake') === 'on', wakeLock = null;
+// Sensitivity is per device (a quiet office and a noisy kitchen want different settings).
+const wakeSensitivity = () => (SENSITIVITY[store.get('rf_wakesens')] ? store.get('rf_wakesens') : DEFAULT_SENSITIVITY);
+let lastWakeState = 'off';
 const wake = createWake({
   onWake: () => heardWake(),
   onBang: () => startle(),
-  onState: () => paintWake(),
+  onState: s => { wakeNeedsTap(lastWakeState, s); lastWakeState = s; paintWake(); },
+  sensitivity: wakeSensitivity(),
 });
 window.wake = wake;
+
+// The phone sometimes refuses to reopen the mic after Pip talks unless someone taps. Then Pip is
+// deaf to "Hey Pip" until a tap, so say so (once each time) instead of just dimming the ear.
+function wakeNeedsTap(from, to) {
+  if (to !== 'armed' || !wakeOn || !['paused', 'listening', 'loading'].includes(from)) return;
+  if (!priv && !dnd) showCaption('Tap me once so I can hear “Hey Pip” again.');
+}
+
+// Every few minutes, how the wake word did (numbers only; see wake_log in the Worker): time
+// listening, time deaf, speech heard, wakes. That tells a quiet "Hey Pip" from a Pip that wasn't listening.
+function sendWakeStats() {
+  const s = wake.takeStats();
+  if (!s.listening && !s.paused && !s.armed) return;
+  fetch('/api/wakestats', { method: 'POST', headers: authHeaders(), body: JSON.stringify({ ...s, device: deviceLabel }), keepalive: true }).catch(() => {});
+}
+setInterval(sendWakeStats, 5 * 60 * 1000);
+addEventListener('pagehide', sendWakeStats);
 
 function paintWake() {
   wakeBtn.hidden = !wakeSupported() || !voice.canListen;
@@ -1274,6 +1295,8 @@ function fillSheet() {
   $('sounds').checked = store.get('rf_sounds') !== 'off';
   $('followup').checked = followUpOn();
   $('followupField').hidden = !voice.canListen;
+  $('wakeSensField').hidden = !voice.canListen || !wakeSupported();
+  $('wakeSens').value = wakeSensitivity();
   refreshNotify();
   pickedColor = face.color; paintSwatches();
   fillPersonas();
@@ -1314,6 +1337,11 @@ for (const [id, apply] of [
 ]) {
   $(id).addEventListener('change', ev => { apply(ev.target.checked); if (synced) saveSyncedSettings(); });
 }
+$('wakeSens').addEventListener('change', ev => {
+  const level = ev.target.value;
+  store.set('rf_wakesens', level === DEFAULT_SENSITIVITY ? '' : level);
+  wake.setSensitivity(wakeSensitivity()).catch(err => console.error('wake sensitivity:', err));
+});
 $('testVoice').onclick = () => {
   voice.unlock();
   const v = voiceSel.value || '';
