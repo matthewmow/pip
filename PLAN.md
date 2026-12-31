@@ -484,6 +484,12 @@ Things that could set Pip off, sorted against what exists. **Motion triggers (N1
   - [ ] Try it: journal twice in one day (Pip shouldn't repeat), then "what did I write today?", then the journal page
 - [ ] Installable desktop app: web app manifest + icons so Edge/Chrome offer "Install Pip", plus Window Controls Overlay so the face fills the title bar and only the min/close buttons show. Hide the chat box in small windows (talk by holding the face). Until then: `msedge --app=<url> --window-size=420,360`
 
+## Ideas to think through (Matt, Dec 31, 2026) — not started
+- [ ] **Hourglass timer.** "Pip, 20 minutes of focus" → the face turns into a pixel-sand hourglass; grains fall at the rate that empties the top exactly at the end. Builds on the existing timer/Pomodoro (M5b) and the `countdown` busy state (wake word still works). Open questions: eyes peeking over the glass or fully replaced; tap to show minutes left; tilt to flip (needs the iOS motion permission tap); screen kept awake. Shares a sand engine with the toy below.
+- [ ] **Portrait first.** Landscape sometimes puts buttons over the eyes. A web page can't lock rotation on iPhone (the phone's own rotation lock can). Options: make portrait the main design and keep landscape as a clean display mode (controls hidden until a tap), or fix each overlap. Leaning: portrait first, landscape = display only.
+- [ ] **Touch toy / screensaver.** Bouncing logo (a Pip logo, eyes follow it, cheer on a corner hit), dropping balls, or falling sand like the LED sand cubes (tilt the phone, touch to stir). Same sand engine as the hourglass, and the same idea as Matt's LED sand cube build. Watch battery/heat if it runs for long.
+- [ ] **Native iPhone app?** Measured Dec 30 after Haiku thinking was turned off: words in ~1.3 s, voice ~1 s later; the wait is Claude plus the voice service, which a native app wouldn't speed up. What native would fix: the mic and wake word (no Safari mic refusals, can listen while locked/backgrounded), rotation lock, keep-awake, instant on-device voice as an option. Cost: Apple developer account, builds from the Mac Mini, TestFlight for Ellie/Griffin/Daniel. Middle path: a thin native shell (e.g. Capacitor) that loads pip.saltmarshai.com so web updates stay instant, plus native mic/rotation. Decide after a week of `wake_log`.
+
 ## Open decisions
 - Which device it lives on
 - Speech providers (M3)
